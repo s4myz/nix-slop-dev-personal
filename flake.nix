@@ -638,6 +638,11 @@
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             inherit self;
           };
+
+          slop-personal = import ./tests/slop-personal-functional.nix {
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            inherit self;
+          };
         };
       }
       // nixpkgs.lib.genAttrs darwinSystems (
