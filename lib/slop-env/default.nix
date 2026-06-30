@@ -44,6 +44,7 @@
 
 let
   shared = import ./shared.nix { inherit pkgs; };
+  slopCommand = import ./slop-command.nix { inherit pkgs; };
 
   # Agent Profiles (ADR-0009). Claude Code is the default; callers pick another
   # via mkShell/mkBins' `agent` arg (e.g. `agent = slop.profiles.pi`).
@@ -82,6 +83,11 @@ in
 {
   inherit (perOs) mkShell mkBins;
   inherit profiles;
+
+  # ADR-0018 global launcher builder. Wraps a placeholder+accounts claude /
+  # jail-shell pair (from mkBins) into a single `slop <account>` command usable
+  # from any directory. See lib/slop-env/slop-command.nix.
+  inherit (slopCommand) mkSlop;
 
   defaults = {
     basePkgs = shared.defaultBasePkgs;

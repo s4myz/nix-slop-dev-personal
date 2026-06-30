@@ -753,6 +753,7 @@
 
       nixosModules = {
         sandboxed = import ./modules/sandboxed/default.nix self;
+        slop = import ./modules/slop/default.nix self;
         default = self.nixosModules.sandboxed;
       };
 
