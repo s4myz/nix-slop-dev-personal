@@ -493,6 +493,11 @@
               sandboxed = self.packages.${system}.sandboxed;
             };
 
+            sandboxed-open-egress = import ./tests/sandboxed-open-egress.nix {
+              inherit pkgs;
+              sandboxed = self.packages.${system}.sandboxed;
+            };
+
             setup-linux-checks = import ./tests/setup-linux-checks.nix {
               inherit pkgs;
             };

@@ -20,8 +20,10 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     wl_file="''${wl_dir}/whitelist"
     wl_entry=""
     quiet=0
+    open_egress=0
     allow_hosts=()
     allow_props=""
+    egress_props=""
     allowed_re=""
     env_fwd=()
     watch_pid=""
@@ -73,6 +75,8 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     	"  -a, --allow <host>   Allow connections to <host> (resolved at startup," \
     	"                       repeatable for multiple hosts)" \
     	"  -e, --env <var>      Forward environment variable into the sandbox" \
+    	"      --open-egress    Disable the IP egress filter entirely (open egress);" \
+    	"                       auditd connect logging stays active (sandboxed --log)" \
     	"" \
     	"Subcommands:" \
     	"  --wl-add   Add to persistent whitelist (updates running sandboxes)" \
@@ -359,6 +363,14 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     		quiet=1
     		shift
     		;;
+    	--open-egress)
+    		# Drop the IP egress filter entirely (open egress everywhere).
+    		# The filesystem Jail becomes the sole barrier; auditd connect
+    		# logging below is left intact so `sandboxed --log` still records
+    		# every outbound connect even though none are blocked.
+    		open_egress=1
+    		shift
+    		;;
     	-a|--allow)
     		if [ -z "''${2:-}" ]; then
     			printf >&2 'sandboxed: --allow requires a hostname argument\n'
@@ -397,7 +409,11 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     AUDIT_KEY="sandbox-''${BINARY}-''${STAMP}"
     UNIT="''${AUDIT_KEY}-$$"
 
-    _set_whitelist 
+    # Under open egress there is no IP filter to punch holes in, so skip all
+    # whitelist/resolv.conf/-a host resolution. allow_props stays empty.
+    if [ "$open_egress" -eq 0 ]; then
+    	_set_whitelist
+    fi
 
     # Build watcher filter pattern: loopback + non-Internet socket families
     # (which IPAddressDeny cannot block, so the sandbox never actually denies
@@ -547,6 +563,15 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     	watch_pid=$!
     fi
 
+    # Egress policy. Default: deny-all + loopback (then allow_props carves out
+    # the resolved -a/whitelist hosts). With --open-egress: emit NO IPAddress*
+    # properties at all, so systemd applies no cgroup IP filter and egress is
+    # unrestricted. Each token is space-free, so the unquoted expansion below
+    # word-splits into discrete --property args exactly like allow_props.
+    if [ "$open_egress" -eq 0 ]; then
+    	egress_props="--property=IPAddressDeny=any --property=IPAddressAllow=127.0.0.0/8 --property=IPAddressAllow=::1/128"
+    fi
+
     printf 'sandboxed: [%s] starting %s\n' "''${AUDIT_KEY}" "''${BINARY}" >&2
     sudo "$SYSTEMD_RUN" \
     	--pty \
@@ -555,9 +580,7 @@ pkgs.writeShellScriptBin "sandboxed" # bash
     	--collect \
     	--unit="''${UNIT}" \
     	--property="User=''${USER}" \
-    	--property="IPAddressDeny=any" \
-    	--property="IPAddressAllow=127.0.0.0/8" \
-    	--property="IPAddressAllow=::1/128" \
+    	''${egress_props} \
     	''${allow_props} \
     	''${env_vars} \
     	--property="Environment=HOME=''${HOME}" \
