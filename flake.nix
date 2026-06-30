@@ -568,7 +568,15 @@
                   inherit self pkgs;
                 };
 
-                account-zerotouch-refused = import ./tests/account-zerotouch-refused.nix {
+                account-placeholder-allowed = import ./tests/account-placeholder-allowed.nix {
+                  inherit self pkgs;
+                };
+
+                global-launcher-cross-dir-isolation = import ./tests/global-launcher-cross-dir-isolation.nix {
+                  inherit self pkgs;
+                };
+
+                global-launcher-account-refused = import ./tests/global-launcher-account-refused.nix {
                   inherit self pkgs;
                 };
 

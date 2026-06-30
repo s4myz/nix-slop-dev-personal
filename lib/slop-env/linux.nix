@@ -246,6 +246,43 @@ let
           ${pkgs.coreutils}/bin/chmod +x "$SLOP_LAUNCHER"
           ${apiKeyCase}'';
 
+        # ADR-0018 hybrid preamble for the GLOBAL launcher path: resolve an
+        # Account AND a runtime projectName from $PWD, so one baked config works
+        # in every directory (the `slop <account>` command). Only emitted when
+        # accountsActive && usesPlaceholder — previously refused at eval. Both
+        # placeholders are baked into the jailed binary (cfgDir =
+        # projects/__SLOP_ENV_PROJECT_NAME__/__SLOP_ENV_ACCOUNT__ via shared.nix +
+        # accountSessionSuffix, and accountCredFile = accounts/__SLOP_ENV_ACCOUNT__),
+        # so two slash-anchored seds resolve it. Both patterns anchor on a slash
+        # ("/projects/<ph>", "/__SLOP_ENV_ACCOUNT__") so neither rewrites the
+        # dash-form write-text SOURCE store names — the invariant the single-
+        # placeholder preambles already rely on.
+        placeholderAccountLaunchPrep = jailedSrc: jailedName: ''
+          ${accountResolveValidate}PROJECT_NAME="''${NIX_SLOP_DEV_PROJECT_NAME:-$(basename "$PWD")}"
+          PROJECT_NAME="''${PROJECT_NAME//[^A-Za-z0-9._-]/_}"
+          export CLAUDE_CONFIG_DIR="$HOME/.local/state/claude/projects/$PROJECT_NAME/$SLOP_ACCOUNT"
+          export TMPDIR="$CLAUDE_CONFIG_DIR/tmp"
+          export CLAUDE_EXCHANGE_DIR="$CLAUDE_CONFIG_DIR/exchange"
+          _slop_cred_dir="$HOME/.local/state/claude/accounts/$SLOP_ACCOUNT"
+          mkdir -p "$CLAUDE_CONFIG_DIR" "$_slop_cred_dir" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
+          touch "$_slop_cred_dir/.credentials.json"
+          [ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+          SLOP_LAUNCH_DIR=$(${pkgs.coreutils}/bin/mktemp -d -t slop-env.XXXXXX)
+          trap '${pkgs.coreutils}/bin/rm -rf "$SLOP_LAUNCH_DIR"' EXIT
+          SLOP_LAUNCHER="$SLOP_LAUNCH_DIR/${jailedName}"
+          ${pkgs.gnused}/bin/sed \
+            -e "s|/projects/${projectNamePlaceholder}|/projects/$PROJECT_NAME|g" \
+            -e 's|/__SLOP_ENV_ACCOUNT__|/'"$SLOP_ACCOUNT"'|g' \
+            ${jailedSrc} > "$SLOP_LAUNCHER"
+          ${pkgs.coreutils}/bin/chmod +x "$SLOP_LAUNCHER"
+          ${apiKeyCase}'';
+
+        # Account-prep selector: the runtime-projectName hybrid on the global
+        # (placeholder) path, the eval-baked-projectName prep on the template
+        # path. For !usesPlaceholder this is exactly accountLaunchPrep, so the
+        # concrete-projectName account launchers stay byte-identical.
+        acctPrep = if usesPlaceholder then placeholderAccountLaunchPrep else accountLaunchPrep;
+
         # First-run state dir + credential bootstrap. Idempotent on every
         # invocation. Matches today's shellHook (slice 18.3). `.claude.json`
         # is initialised with `{}` (not bare `touch`) so claude doesn't
@@ -309,7 +346,17 @@ let
         # 17's byte-equality) — these are an additive surface for apps and
         # for whoever wants survival across host-shell exec.
         claude = pkgs.writeShellScriptBin "claude" (
-          if usesPlaceholder then
+          if usesPlaceholder && accountsActive then
+            # Global launcher path (ADR-0018): runtime projectName + Account.
+            ''
+              set -euo pipefail
+              ${placeholderAccountLaunchPrep "${jailedClaude}/bin/jailed-claude" "jailed-claude"}
+              exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
+                -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
+                $SLOP_API_KEY_FWD ${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
+                "$SLOP_LAUNCHER" "$@"
+            ''
+          else if usesPlaceholder then
             ''
               set -euo pipefail
               ${placeholderPreamble "${jailedClaude}/bin/jailed-claude"}
@@ -340,7 +387,20 @@ let
         # (`sandboxed --wl-add`/`--wl-del`) is honoured so users who've
         # curated allows already see them apply.
         jail-shell = pkgs.writeShellScriptBin "jail-shell" (
-          if usesPlaceholder then
+          if usesPlaceholder && accountsActive then
+            # Global launcher path (ADR-0018): runtime projectName + Account.
+            # No egress flags / API-key forward — jail-shell stays the
+            # restricted, network-confined escape hatch (mirrors the concrete
+            # account arm below).
+            ''
+              set -euo pipefail
+              ${placeholderAccountLaunchPrep "${jailedShell}/bin/jailed-shell" "jailed-shell"}
+              exec ${sandboxed}/bin/sandboxed -q \
+                -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR -- \
+                ${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
+                "$SLOP_LAUNCHER" "$@"
+            ''
+          else if usesPlaceholder then
             ''
               set -euo pipefail
               ${placeholderPreamble "${jailedShell}/bin/jailed-shell"}
@@ -423,7 +483,7 @@ let
               # jailed launcher is resolved off PATH and Account-rewritten per run.
               claude() {
               	(
-              		${accountLaunchPrep ''"$(command -v jailed-claude)"'' "jailed-claude"}sandboxed -q ${egressFlags} \
+              		${acctPrep ''"$(command -v jailed-claude)"'' "jailed-claude"}sandboxed -q ${egressFlags} \
               			-e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
               			${
                    lib.concatMapStrings (v: "-e ${v} ") extraSandboxedEnvForwards
@@ -435,7 +495,7 @@ let
               unalias jail-shell 2>/dev/null || true
               jail-shell() {
               	(
-              		${accountLaunchPrep ''"$(command -v jailed-shell)"'' "jailed-shell"}sandboxed -q -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR -- \
+              		${acctPrep ''"$(command -v jailed-shell)"'' "jailed-shell"}sandboxed -q -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR -- \
               			setpriv --ambient-caps=-sys_nice -- "$SLOP_LAUNCHER" "$@"
               	)
               }''}
@@ -446,12 +506,13 @@ let
       # (1) Account names ride into shell/sed/path contexts — constrain charset.
       assert lib.assertMsg accountNamesValid
         "slopEnv (linux): Account names must match [A-Za-z0-9._-]+ (got: ${lib.concatStringsSep ", " accountNames}). Other characters can corrupt the launcher's shell/sed/path handling.";
-      # (2) Accounts need a concrete projectName: the zero-touch/apps placeholder
-      # launcher resolves only the projectName placeholder, never the Account one,
-      # so declaring Accounts there would emit an unsubstituted, broken launcher.
-      # ADR-0014 scopes Accounts to the template/mkShell/mkBins(projectName) path.
-      assert lib.assertMsg (!(accountsActive && usesPlaceholder))
-        "slopEnv (linux): Accounts require an explicit projectName. The zero-touch apps path keeps single-credential behavior (ADR-0014) — pass projectName to mkShell/mkBins to use Accounts.";
+      # (2) ADR-0018 lifts ADR-0014's "Accounts require a concrete projectName"
+      # restriction: the placeholder launcher now resolves BOTH the projectName
+      # (from $PWD) and the Account placeholders, so accounts + placeholder is a
+      # supported path (the global `slop <account>` command). The zero-touch
+      # apps in flake.nix still build from `mkBins {}` (no accounts), so a
+      # prebuilt app keeps single-credential behaviour — accounts arrive only
+      # via a consumer-built bin (the slop command / a template).
       {
         # Output keys are agent-neutral (ADR-0009): `agent` is the wrapper bin,
         # `jailedAgent` the jailed agent derivation — the local bindings keep
