@@ -586,6 +586,18 @@
                   inherit self pkgs;
                 };
 
+                github-token-combinators = import ./tests/github-token-combinators.nix {
+                  inherit self pkgs;
+                };
+
+                github-token-unreadable = import ./tests/github-token-unreadable.nix {
+                  inherit self pkgs;
+                };
+
+                identity-sharing-combinators = import ./tests/identity-sharing-combinators.nix {
+                  inherit self pkgs;
+                };
+
                 open-egress-launcher = import ./tests/open-egress-launcher.nix {
                   inherit self pkgs;
                 };
