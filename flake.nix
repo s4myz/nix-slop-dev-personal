@@ -590,7 +590,7 @@
                   inherit self pkgs;
                 };
 
-                github-token-unreadable = import ./tests/github-token-unreadable.nix {
+                github-token-missing-soft = import ./tests/github-token-missing-soft.nix {
                   inherit self pkgs;
                 };
 

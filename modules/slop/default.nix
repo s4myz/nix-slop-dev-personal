@@ -135,8 +135,11 @@ in
         jail plus a github.com git credential helper, so the agent can push to
         private repos in long-running, unattended sessions (ADR-0019). The path
         is baked, never the secret. With openEgress the token is reachable by
-        anything in the jail — prefer a narrowly-scoped fine-grained PAT. null
-        (the default) wires nothing.
+        anything in the jail — prefer a narrowly-scoped fine-grained PAT.
+        Best-effort: a missing/unreadable file at launch is a non-fatal skip
+        (launches without push auth, prints a stderr note), so it is safe to set
+        this path before the secret exists — the next launch after a readable
+        token appears there picks it up. null (the default) wires nothing.
       '';
     };
 

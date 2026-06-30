@@ -17,9 +17,18 @@ no human to push, so the agent needs its own credential.
   into the launcher, the secret never enters the store.
 - At launch the preamble reads the file, exports `GH_TOKEN` + `GITHUB_TOKEN`
   into the launch subshell only, and sets `SLOP_GH_TOKEN_FWD="-e GH_TOKEN -e
-  GITHUB_TOKEN"` so the caller adds those forwards to `sandboxed`. This mirrors
-  the existing apikey-`keyFile` / `ANTHROPIC_API_KEY` plumbing (ADR-0014); the
-  token never escapes the subshell and never lands in the store.
+  GITHUB_TOKEN"` so the caller adds those forwards to `sandboxed`. The
+  read/forward plumbing mirrors the existing apikey-`keyFile` /
+  `ANTHROPIC_API_KEY` path (ADR-0014); the token never escapes the subshell and
+  never lands in the store.
+- **Best-effort, not fail-closed.** Unlike the apikey `keyFile` (where a missing
+  key means the account literally cannot authenticate, so the launcher refuses),
+  pushing to private repos is an *optional* augmentation: a missing or
+  unreadable `githubTokenFile` is a non-fatal skip — the launcher prints a
+  one-line stderr note and launches exactly as a no-token build would. This lets
+  you set `githubTokenFile` before the secret exists (an agenix path not yet
+  provisioned, a token you'll add later) without breaking `slop` in the
+  meantime; the first launch after a readable token appears there picks it up.
 - The jail combinator list (`githubTokenForward`, gated on the token being
   configured) `try-fwd-env`s `GH_TOKEN`/`GITHUB_TOKEN` through `env -i` and sets
   a github.com git credential helper via git's `GIT_CONFIG_*` env:
@@ -47,6 +56,11 @@ no human to push, so the agent needs its own credential.
 - **SSH remotes + agent forwarding.** Rejected: `~/.ssh` is deliberately
   unbound, and forwarding an agent socket into an open-egress jail is a broader
   grant than a single-scope HTTPS token.
+- **Fail-closed on a missing token** (refuse to launch, like apikey `keyFile`).
+  Rejected: it would couple every `slop` launch to a provisioned secret for a
+  capability that is purely additive, and make "set the path now, drop the token
+  in later" impossible. Best-effort skip with a stderr note is the chosen
+  behavior; the apikey path stays fail-closed because its key is mandatory.
 
 ## Consequences
 

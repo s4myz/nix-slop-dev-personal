@@ -36,10 +36,26 @@
         # One OAuth login per Account, reused across every project directory
         # (ADR-0020) — no re-auth when you switch projects.
         shareIdentityFile = true;
-        # Wire a GitHub token in so the agent can push to private repos in
-        # long-running/unattended sessions (ADR-0019). Point at a runtime-
-        # readable path; the path is baked, never the secret. Uncomment + set:
+        # ── GitHub token for unattended private-repo pushes (ADR-0019) ──────
+        # OFF for now. Wiring is best-effort: a missing/unreadable token file is
+        # a non-fatal skip (slop launches without push auth + a stderr note), so
+        # you can enable the line below BEFORE the secret exists and nothing
+        # breaks — the first launch after a readable token appears picks it up.
+        #
+        # To turn it on later, pick ONE provisioning method, then uncomment:
         #   githubTokenFile = "/run/agenix/gh-token";
+        #
+        # (a) Easiest — a user-owned plaintext file (the launcher cats it as YOU,
+        #     before entering the jail, so it must be readable by your user):
+        #       install -m 600 /dev/stdin ~/.config/slop/gh-token <<<'github_pat_...'
+        #       githubTokenFile = "/home/you/.config/slop/gh-token";
+        # (b) Recommended — agenix/sops secret with owner = your user, decrypted
+        #     to /run/agenix/gh-token (mode 0400). Then githubTokenFile points there.
+        #
+        # SECURITY: with openEgress the token is reachable by anything in the
+        # jail. Use a FINE-GRAINED PAT scoped only to the repos the agent should
+        # push to (Contents: read/write), short expiry. NEVER commit the token or
+        # put it in the project tree — only the runtime PATH is referenced here.
       };
 
       slopCmd = slop.mkSlop {
@@ -70,7 +86,9 @@
       #     defaultAccount = null;   # always explicit
       #     # openEgress = true; nixInJail = true;        # module defaults
       #     # shareIdentityFile = true;                   # module default (OAuth once)
-      #     # githubTokenFile = "/run/agenix/gh-token";   # push to private repos
+      #     # githubTokenFile = "/run/agenix/gh-token";   # push to private repos;
+      #     #   best-effort — safe to set before the secret exists (see mkBins
+      #     #   block above for provisioning). Leave unset until you're ready.
       #   };
       #
       # Then, from any project directory:

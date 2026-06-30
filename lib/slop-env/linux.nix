@@ -67,6 +67,9 @@ let
       # credential helper, see shared.nix) so the agent can push to private
       # repos in long-running, unattended sessions. With open egress this token
       # is reachable by anything in the jail — prefer a narrowly-scoped PAT.
+      # Best-effort: a missing/unreadable file at launch is a non-fatal skip
+      # (launches without push auth, prints a stderr note), so it is safe to set
+      # this before the secret exists.
       githubTokenFile ? null,
       # Cross-project login persistence (ADR-0020, default OFF, Linux-only).
       # When true, the login identity (.claude.json: oauthAccount, onboarding)
@@ -248,7 +251,16 @@ let
         # SLOP_GH_TOKEN_FWD so the caller adds `-e GH_TOKEN -e GITHUB_TOKEN` to
         # sandboxed. The token never enters the store and never escapes the
         # launch subshell. Empty when no token is configured, so every launcher
-        # stays byte-identical to the no-token build. Mirrors apiKeyCase.
+        # stays byte-identical to the no-token build.
+        #
+        # Best-effort, NOT fail-closed (unlike apiKeyCase, where a missing key
+        # means the account can't auth at all): pushing to private repos is an
+        # optional add-on, so a missing/unreadable token is a non-fatal skip —
+        # print a one-line note to stderr and launch exactly as a no-token build
+        # would (SLOP_GH_TOKEN_FWD stays empty). This lets you point
+        # githubTokenFile at a path before the secret exists; the moment a
+        # readable token appears there, the next launch picks it up.
+        #
         # Leading blank line, no trailing newline: appended at a preamble's
         # trailing edge so the empty (no-token) expansion adds zero bytes and
         # the launcher stays byte-identical. Mirrors the extraShellHook idiom.
@@ -262,8 +274,7 @@ let
             export GITHUB_TOKEN
             SLOP_GH_TOKEN_FWD="-e GH_TOKEN -e GITHUB_TOKEN"
           else
-            printf 'error: githubTokenFile %s is not readable.\n' "${toString githubTokenFile}" >&2
-            exit 1
+            printf 'slop: githubTokenFile %s not readable yet — launching without GitHub push auth.\n' "${toString githubTokenFile}" >&2
           fi'';
 
         # ADR-0020 identity-source seed line. When identity is shared across
