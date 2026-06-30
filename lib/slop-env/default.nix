@@ -89,6 +89,15 @@ in
   # from any directory. See lib/slop-env/slop-command.nix.
   inherit (slopCommand) mkSlop;
 
+  # ADR-0016/0017 personal posture. The open-egress + live-nix CLAUDE.md the
+  # `slop` module/example default to (the lib default CLAUDE.md stays
+  # restricted-accurate for the deny-by-default zero-touch path). rulesDir is
+  # NOT overridden — the lib default already concatenates the posture-neutral
+  # secret-handling rule.
+  personalDefaults = {
+    agentMdFile = ./personal-config/CLAUDE.md;
+  };
+
   defaults = {
     basePkgs = shared.defaultBasePkgs;
     claudeSettings = shared.defaultClaudeSettings;

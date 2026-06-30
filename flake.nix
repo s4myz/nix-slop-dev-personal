@@ -272,6 +272,8 @@
               "jail"
               "mkBins"
               "mkShell"
+              "mkSlop"
+              "personalDefaults"
               "profiles"
             ];
             actual = builtins.attrNames slop;
@@ -589,6 +591,10 @@
                 };
 
                 nix-in-jail-combinators = import ./tests/nix-in-jail-combinators.nix {
+                  inherit self pkgs;
+                };
+
+                secret-handling-in-context = import ./tests/secret-handling-in-context.nix {
                   inherit self pkgs;
                 };
               }

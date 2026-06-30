@@ -69,6 +69,11 @@ orthogonal to both Agent Profile and projectName, selected per agent run.
   `mkShell` / `mkBins` path the consumer controls. Zero-touch `apps` keep
   today's single-credential behavior, since a prebuilt app cannot receive a
   consumer registry — the same template-only scoping ADR-0009 applied to Pi.
+  _Superseded in part by [ADR-0018](0018-runtime-projectname-accounts-global-launcher.md):
+  the "Accounts require an explicit `projectName`" restriction is lifted — the
+  placeholder launcher now resolves both the projectName (from `$PWD`) and the
+  Account, enabling a consumer-built global `slop <account>` command. The
+  prebuilt-`apps`-stay-single-credential property is unchanged._
 - **Backward compatible.** Zero Accounts declared and no selector reproduces
   today's shared-credential behavior byte-for-byte, preserving the
   `tests/template-claude-code-drv.expected` baseline.

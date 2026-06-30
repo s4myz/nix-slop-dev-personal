@@ -263,7 +263,7 @@ Both default to the no-Account path (`accounts = {}`, `defaultAccount = null`), 
 **Deny-by-default** — declaring a non-empty `accounts` opts the Slop Env into an account-*required* regime, mirroring the Jail/Sandbox posture:
 
 - An override naming an Account not in the registry **refuses to launch** before the Jail starts, non-zero, with `error: Account <name> is not declared in this Slop Env (known Accounts: …). Refusing to launch.` (pinned by [tests/account-launcher.nix](tests/account-launcher.nix)).
-- Declaring `accounts` **without** a concrete `projectName` (the zero-touch/apps path) is **refused at eval time** — that launcher resolves only the `projectName` placeholder and would otherwise emit a broken, unsubstituted launcher; Accounts require a template/`mkShell`/`mkBins` `projectName` (pinned by [tests/account-zerotouch-refused.nix](tests/account-zerotouch-refused.nix)).
+- Declaring `accounts` **without** a concrete `projectName` is now **supported** ([ADR-0018](docs/adr/0018-runtime-projectname-accounts-global-launcher.md)): the placeholder launcher resolves both the `projectName` (from `$PWD`) and the Account, which is what powers the global [`slop` command](#personal-slop-command-open-egress--live-nix). The prebuilt zero-touch `apps` still keep single-credential behaviour (a prebuilt app cannot receive a consumer registry). Pinned by [tests/account-placeholder-allowed.nix](tests/account-placeholder-allowed.nix) and the global-launcher tests.
 - For an `apikey` Account, the launcher reads the `keyFile` at invocation and exports `ANTHROPIC_API_KEY` scoped to the single jailed exec only (forwarded via the Sandbox's `-e ANTHROPIC_API_KEY`) — never a global/parent-shell export, and the key never enters the `/nix/store`. An unreadable `keyFile` fails closed before exec with `error: Account <name> keyFile <path> is not readable.` (pinned by [tests/account-apikey.nix](tests/account-apikey.nix) and [tests/account-apikey-unreadable.nix](tests/account-apikey-unreadable.nix)).
 
 **Storage layout** (Linux): credentials are stored per-Account and reused across projects, while session/config state is keyed per Account-*and*-project (so two Accounts on one project never clobber each other's `.claude.json` or sessions):
@@ -305,6 +305,42 @@ A human walkthrough that doubles as the feature's acceptance test. Most scenario
 3. **Fail-closed on a typo.** `NIX_SLOP_DEV_ACCOUNT=typo claude` refuses with the `is not declared in this Slop Env … Refusing to launch.` error, non-zero, before the Jail starts. (Pinned by [tests/account-launcher.nix](tests/account-launcher.nix).)
 4. **Backward compatibility.** Remove `accounts`/`defaultAccount` (or leave them at their defaults) and `claude` runs exactly as before, against `~/.local/state/claude/shared/.credentials.json` — byte-for-byte unchanged. (Pinned by the byte-equality baseline [tests/template-claude-code-drv.nix](tests/template-claude-code-drv.nix) against `tests/template-claude-code-drv.expected`.)
 5. **macOS.** On a Darwin system, declaring a non-empty `accounts` fails evaluation with the `slopEnv (darwin): … not implemented on macOS …` message — Linux-only this pass.
+
+### Personal `slop` command (open egress + live nix)
+
+For a personalised, reusable setup across many projects, this fork ships a global **`slop`** command (NixOS-only) that launches jailed Claude Code under a chosen Account **from any directory**, with per-directory project isolation derived from `$PWD`. It is the open-egress + live-nix posture (see [ADR-0016](docs/adr/0016-open-egress-option.md), [ADR-0017](docs/adr/0017-live-nix-in-jail.md), [ADR-0018](docs/adr/0018-runtime-projectname-accounts-global-launcher.md)).
+
+```nix
+# In your system flake's NixOS configuration:
+imports = [
+  nix-slop-dev.nixosModules.sandboxed
+  nix-slop-dev.nixosModules.slop
+];
+security.sandboxed = { enable = true; users = [ "you" ]; };
+programs.slop = {
+  enable = true;
+  accounts = { personal.type = "oauth"; work.type = "oauth"; };
+  defaultAccount = null;          # always explicit — never fire the wrong identity
+  # openEgress = true;  nixInJail = true;   # module defaults (see below)
+};
+```
+
+After `nixos-rebuild switch`, from any project directory:
+
+```sh
+slop personal              # jailed claude as personal
+slop work                  # jailed claude as work
+slop --shell work          # restricted, network-confined shell (secret work)
+```
+
+`slop work` in `~/a` and `~/b` get isolated session roots (`projects/a/work`, `projects/b/work`); `slop work` and `slop personal` in one directory never clobber each other. A copyable starting point lives in [`examples/personal/`](examples/personal/flake.nix) (it also exposes `nix run .#slop -- work` without the module).
+
+Two opt-in knobs (also available directly on `mkShell`/`mkBins`), default **on** for the `slop` module:
+
+- **`openEgress`** — drop the IP egress filter entirely; the agent reaches any host. The **filesystem Jail becomes the only barrier**, so the reachable surface is just the project CWD, the active Account's OAuth token, and the bound caches — never `~/.ssh`, cloud/git credentials, or other Accounts' tokens. auditd still logs every connect (`sandboxed --log`).
+- **`nixInJail`** — bind `/nix/store` + the nix daemon socket so the agent can `nix shell nixpkgs#<pkg>` for missing tools. The agent is an untrusted nix client (cannot reconfigure the daemon).
+
+**Keeping secrets out.** With open egress the network is no longer a barrier, so never let a secret reach the project tree, git, the Exchange, or Scratch. The agent is told the same by an always-in-context [secret-handling rule](lib/slop-env/defaults/rules/secret-handling.md). For genuine secret work, relaunch the restricted shell with `slop --shell <account>` (it stays network deny-by-default) and use the **handoff** skill to brief the next session.
 
 ### Local AI
 

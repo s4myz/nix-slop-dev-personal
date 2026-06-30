@@ -21,6 +21,7 @@ divergences (e.g. `--wl-add` session semantics) are called out per-flag.
 |---|---|---|
 | `-q`, `--quiet` | — | Suppress startup messages and violation alerts. Useful when the wrapper is being driven from another script. |
 | `-a`, `--allow` | `<host>` | Add a host to the per-invocation whitelist. Hostnames are resolved at startup to all their A/AAAA records; IP and CIDR literals are accepted as-is. Repeatable. |
+| `--open-egress` | — | Disable the IP egress filter entirely (open egress): skip `IPAddressDeny=any`, the loopback allows, and all `--allow`/resolv.conf/whitelist resolution. The filesystem Jail becomes the only barrier. auditd connect logging stays active, so `--log` still records. Surfaced as the `openEgress` mkShell/mkBins option (ADR-0016). |
 | `-e`, `--env` | `<var>` | Forward the named environment variable into the Sandbox (the wrapper otherwise scrubs the inherited env). Repeatable. |
 | `--wl-add` | `<host>` | Add a host to the persistent whitelist (`$HOME/$stateDir/whitelist`). On Linux, also updates every running sandboxed unit immediately. On macOS, takes effect on next launch (the proxy reads its whitelist at startup). |
 | `--wl-del` | `<host>` | Remove a host from the persistent whitelist. Next-session semantics on both platforms. |

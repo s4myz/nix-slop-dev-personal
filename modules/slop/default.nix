@@ -112,9 +112,14 @@ in
     };
 
     agentMdFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-      description = "Override the always-in-context CLAUDE.md (null = lib default).";
+      type = lib.types.path;
+      default = slop.personalDefaults.agentMdFile;
+      defaultText = lib.literalExpression "the open-egress + live-nix personal CLAUDE.md";
+      description = ''
+        The always-in-context CLAUDE.md. Defaults to the personal posture
+        guidance (open egress + live nix); the posture-neutral secret-handling
+        rule is added separately via the default rulesDir.
+      '';
     };
 
     rulesDir = lib.mkOption {
