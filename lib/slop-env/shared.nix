@@ -149,6 +149,19 @@ in
       # (true) — its tmpfs cfgDir has no other persistence path.
       # HITL 2026-06-19.
       shareCredentialsFile ? true,
+      # ADR-0020 cross-project login persistence. The OAuth *token* lives in
+      # .credentials.json (grafted above), but Claude keeps the login IDENTITY
+      # (oauthAccount, userID, hasCompletedOnboarding) in .claude.json, which is
+      # per-project — so a fresh project starts logged-out and re-prompts even
+      # with a valid token. When true, graft .claude.json from the same shared
+      # (single-credential) or per-Account (accountIdentityFile) source as the
+      # token, so one OAuth login carries across every project. Same soundness
+      # constraint as shareCredentialsFile: only where cfgDir is ephemeral
+      # (Linux tmpfs). Default false keeps the combinator list byte-identical
+      # (Darwin never sets it — its cfgDir persists per-project, so identity
+      # already survives there and the symlink graft would be harmful). The
+      # Linux personal posture (slop module / example) opts in.
+      shareIdentityFile ? false,
       # ADR-0014 per-Account profile-contract hooks. `accountSessionSuffix` is
       # appended to the per-project config dir so an active Account gets its own
       # session/state root (per Account-and-project); `accountCredFile` is the
@@ -159,6 +172,19 @@ in
       # the launcher sed-substitutes it (slash-anchored) at invocation.
       accountSessionSuffix ? "",
       accountCredFile ? null,
+      # ADR-0020 per-Account identity graft SOURCE for .claude.json (the login
+      # identity), mirroring accountCredFile for the token. Per-Account,
+      # cross-project. Null => the single-credential shared source. The OS
+      # engine fills it with the __SLOP_ENV_ACCOUNT__ placeholder when an Account
+      # is active; the launcher sed-substitutes it (slash-anchored) at launch.
+      accountIdentityFile ? null,
+      # ADR-0019 GitHub token wire-in. When true, forward GH_TOKEN / GITHUB_TOKEN
+      # (the launcher reads them from githubTokenFile and `-e`-passes them through
+      # the jail's `env -i`) and configure a github.com git credential helper that
+      # serves the forwarded token, so the agent can push to private repos in
+      # unattended/long-running sessions. The token path is baked, never the
+      # secret. Default false keeps the combinator list byte-identical.
+      githubTokenForward ? false,
       # ADR-0017 live nix-in-jail. When true, bind the whole /nix/store (ro)
       # plus the nix daemon socket so the in-jail `nix` talks to the host
       # daemon and `nix shell nixpkgs#X` resolves. Default false keeps the
@@ -175,6 +201,10 @@ in
       # single-identity file (byte-identical no-Account default).
       credSourceFile =
         if accountCredFile != null then accountCredFile else "${sharedDir}/.credentials.json";
+      # Identity (.claude.json) graft source, mirroring credSourceFile: the
+      # per-Account file when active, else the shared single-credential one.
+      identitySourceFile =
+        if accountIdentityFile != null then accountIdentityFile else "${sharedDir}/.claude.json";
       c = jail.combinators;
       cfgDirInit =
         if cfgDirCombinator != null then
@@ -218,9 +248,23 @@ in
       rw-bind (noescape credSourceFile) (noescape "${cfgDir}/.credentials.json")
     )
 
+    # ADR-0020 login-identity graft. Same mechanism and soundness window as the
+    # credentials graft above: bind the shared/per-Account .claude.json into the
+    # per-project config dir so the OAuth login (oauthAccount + onboarding) is
+    # shared across projects, not re-prompted per project. When off, .claude.json
+    # stays per-project (the rw-state entry below provides it instead).
+    ++ lib.optional shareIdentityFile (
+      rw-bind (noescape identitySourceFile) (noescape "${cfgDir}/.claude.json")
+    )
+
     ++ [
       # Per-project persistent state.
-      (try-readwrite (noescape "${cfgDir}/.claude.json"))
+    ]
+    # .claude.json is per-project only when its identity is NOT shared across
+    # projects (ADR-0020). When shared it is bound from the shared source above,
+    # so this rw-state entry would shadow the bind — omit it.
+    ++ lib.optional (!shareIdentityFile) (try-readwrite (noescape "${cfgDir}/.claude.json"))
+    ++ [
       (try-readwrite (noescape "${cfgDir}/.last-cleanup"))
       (try-readwrite (noescape "${cfgDir}/backups"))
       (try-readwrite (noescape "${cfgDir}/history.jsonl"))
@@ -300,5 +344,21 @@ in
     # the var is set, so oauth Accounts (no key) are unaffected. Omitted with
     # no Account, keeping the no-Account combinator list byte-identical.
     ++ lib.optional (accountCredFile != null) (c.try-fwd-env "ANTHROPIC_API_KEY")
+    # ADR-0019 GitHub token wire-in. Forward the launcher-read GH_TOKEN /
+    # GITHUB_TOKEN through `env -i` (try-fwd-env only forwards when set, so an
+    # unread/absent token is a no-op), and point git at gh's credential helper
+    # for github.com so `git push`/`fetch` over HTTPS authenticate with the
+    # forwarded token. `gh auth git-credential` reads GH_TOKEN directly (no gh
+    # login / hosts.yml needed) — and unlike an inline `$GH_TOKEN` helper it
+    # carries no `$` for the jail launcher's shellcheck to reject. Configured via
+    # git's GIT_CONFIG_* env so nothing is written to a (jail-ephemeral)
+    # ~/.gitconfig. Gated on githubTokenForward => no-token list is unchanged.
+    ++ lib.optionals githubTokenForward [
+      (c.try-fwd-env "GH_TOKEN")
+      (c.try-fwd-env "GITHUB_TOKEN")
+      (c.set-env "GIT_CONFIG_COUNT" "1")
+      (c.set-env "GIT_CONFIG_KEY_0" "credential.https://github.com.helper")
+      (c.set-env "GIT_CONFIG_VALUE_0" "!gh auth git-credential")
+    ]
     ++ lib.mapAttrsToList (key: value: c.set-env key value) projectEnv;
 }

@@ -33,6 +33,13 @@
         inherit accounts defaultAccount;
         openEgress = true;
         nixInJail = true;
+        # One OAuth login per Account, reused across every project directory
+        # (ADR-0020) — no re-auth when you switch projects.
+        shareIdentityFile = true;
+        # Wire a GitHub token in so the agent can push to private repos in
+        # long-running/unattended sessions (ADR-0019). Point at a runtime-
+        # readable path; the path is baked, never the secret. Uncomment + set:
+        #   githubTokenFile = "/run/agenix/gh-token";
       };
 
       slopCmd = slop.mkSlop {
@@ -61,7 +68,9 @@
       #     enable = true;
       #     accounts = { personal.type = "oauth"; work.type = "oauth"; };
       #     defaultAccount = null;   # always explicit
-      #     # openEgress = true; nixInJail = true;  # module defaults
+      #     # openEgress = true; nixInJail = true;        # module defaults
+      #     # shareIdentityFile = true;                   # module default (OAuth once)
+      #     # githubTokenFile = "/run/agenix/gh-token";   # push to private repos
       #   };
       #
       # Then, from any project directory:

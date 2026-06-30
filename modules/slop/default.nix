@@ -31,11 +31,13 @@ let
         defaultAccount
         openEgress
         nixInJail
+        shareIdentityFile
         ;
     }
     // lib.optionalAttrs (cfg.agentMdFile != null) { inherit (cfg) agentMdFile; }
     // lib.optionalAttrs (cfg.rulesDir != null) { inherit (cfg) rulesDir; }
     // lib.optionalAttrs (cfg.skillsDir != null) { inherit (cfg) skillsDir; }
+    // lib.optionalAttrs (cfg.githubTokenFile != null) { inherit (cfg) githubTokenFile; }
   );
 
   slopCmd = slop.mkSlop {
@@ -108,6 +110,33 @@ in
       description = ''
         Bind /nix/store + the nix daemon socket into the jail so the agent can
         `nix shell nixpkgs#<pkg>` for missing tools (ADR-0017). NixOS-only.
+      '';
+    };
+
+    shareIdentityFile = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Share the Claude login identity (.claude.json: oauthAccount, onboarding)
+        across all projects per Account, so one OAuth login per Account carries
+        everywhere instead of re-prompting in each new project directory
+        (ADR-0020). The OAuth token (.credentials.json) is already per-Account
+        cross-project; this extends the same to the identity file. Default true
+        for this module (the personal "log in once" posture).
+      '';
+    };
+
+    githubTokenFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Runtime-readable path to a GitHub token (e.g. /run/agenix/gh-token). When
+        set, the launcher reads it and forwards GH_TOKEN / GITHUB_TOKEN into the
+        jail plus a github.com git credential helper, so the agent can push to
+        private repos in long-running, unattended sessions (ADR-0019). The path
+        is baked, never the secret. With openEgress the token is reachable by
+        anything in the jail — prefer a narrowly-scoped fine-grained PAT. null
+        (the default) wires nothing.
       '';
     };
 

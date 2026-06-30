@@ -60,6 +60,21 @@ let
       # The agent becomes an untrusted nix client. Consumed only in the
       # built-in claude arm.
       nixInJail ? false,
+      # GitHub token wire-in (ADR-0019, default OFF). A runtime-readable path to
+      # a GitHub token (e.g. /run/agenix/gh-token, or a fine-grained PAT file).
+      # The path is baked, never the secret. When set, the launcher reads it and
+      # forwards GH_TOKEN / GITHUB_TOKEN into the jail (+ a github.com git
+      # credential helper, see shared.nix) so the agent can push to private
+      # repos in long-running, unattended sessions. With open egress this token
+      # is reachable by anything in the jail — prefer a narrowly-scoped PAT.
+      githubTokenFile ? null,
+      # Cross-project login persistence (ADR-0020, default OFF, Linux-only).
+      # When true, the login identity (.claude.json: oauthAccount, onboarding)
+      # is grafted from the shared / per-Account source like the token, so one
+      # OAuth login carries across every project instead of re-prompting per
+      # project. Default false keeps the combinator list + launchers
+      # byte-identical; the personal posture (slop module / example) opts in.
+      shareIdentityFile ? false,
     }:
     # Profiles that supply their own Linux builder (e.g. pi) take it; Claude is
     # the built-in default path below, kept byte-identical (ADR-0009).
@@ -109,7 +124,11 @@ let
                 projectPkgs
                 projectEnv
                 nixInJail
+                shareIdentityFile
                 ;
+              # ADR-0019: forward GH_TOKEN + configure the git credential helper
+              # only when a token file is configured (byte-identical when off).
+              githubTokenForward = githubTokenFile != null;
             }
             # When Accounts are declared, bake the __SLOP_ENV_ACCOUNT__
             # placeholder into the per-Account session root and credential
@@ -118,6 +137,8 @@ let
             // lib.optionalAttrs accountsActive {
               accountSessionSuffix = "/${accountPlaceholder}";
               accountCredFile = "~/.local/state/claude/accounts/${accountPlaceholder}/.credentials.json";
+              # ADR-0020: per-Account login identity, cross-project.
+              accountIdentityFile = "~/.local/state/claude/accounts/${accountPlaceholder}/.claude.json";
             }
           ))
           ++ extraCombinators;
@@ -221,6 +242,45 @@ let
             esac
           '';
 
+        # ADR-0019 GitHub token resolution, emitted into every launch preamble
+        # (Account or not). Reads the baked githubTokenFile path at invocation,
+        # exports GH_TOKEN / GITHUB_TOKEN into the launch subshell only, and sets
+        # SLOP_GH_TOKEN_FWD so the caller adds `-e GH_TOKEN -e GITHUB_TOKEN` to
+        # sandboxed. The token never enters the store and never escapes the
+        # launch subshell. Empty when no token is configured, so every launcher
+        # stays byte-identical to the no-token build. Mirrors apiKeyCase.
+        # Leading blank line, no trailing newline: appended at a preamble's
+        # trailing edge so the empty (no-token) expansion adds zero bytes and
+        # the launcher stays byte-identical. Mirrors the extraShellHook idiom.
+        githubTokenResolve = lib.optionalString (githubTokenFile != null) ''
+
+          SLOP_GH_TOKEN_FWD=""
+          if [ -r "${toString githubTokenFile}" ]; then
+            GH_TOKEN="$(${pkgs.coreutils}/bin/cat "${toString githubTokenFile}")"
+            export GH_TOKEN
+            GITHUB_TOKEN="$GH_TOKEN"
+            export GITHUB_TOKEN
+            SLOP_GH_TOKEN_FWD="-e GH_TOKEN -e GITHUB_TOKEN"
+          else
+            printf 'error: githubTokenFile %s is not readable.\n' "${toString githubTokenFile}" >&2
+            exit 1
+          fi'';
+
+        # ADR-0020 identity-source seed line. When identity is shared across
+        # projects the graft SOURCE (per-Account `$_slop_cred_dir` or the shared
+        # dir) must exist before the bind; otherwise keep the original
+        # per-project seed verbatim so the no-share build is byte-identical.
+        identitySeed =
+          onSourceDir:
+          if shareIdentityFile then
+            ''[ -s "${onSourceDir}/.claude.json" ] || echo '{}' > "${onSourceDir}/.claude.json"''
+          else
+            ''[ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"'';
+        # The `-e GH_TOKEN -e GITHUB_TOKEN` argument the claude wrappers splice
+        # into the sandboxed call. Empty (and the `$SLOP_GH_TOKEN_FWD` reference
+        # omitted) when no token file is set, preserving byte-equality.
+        ghTokenFwdRef = lib.optionalString (githubTokenFile != null) "$SLOP_GH_TOKEN_FWD ";
+
         # Per-Account launch preamble (only emitted when Accounts are active).
         # After resolving + validating the Account, it points the session env
         # at the per Account-and-project root, ensures the per-Account
@@ -238,13 +298,13 @@ let
           _slop_cred_dir="$HOME/.local/state/claude/accounts/$SLOP_ACCOUNT"
           mkdir -p "$CLAUDE_CONFIG_DIR" "$_slop_cred_dir" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
           touch "$_slop_cred_dir/.credentials.json"
-          [ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+          ${identitySeed "$_slop_cred_dir"}
           SLOP_LAUNCH_DIR=$(${pkgs.coreutils}/bin/mktemp -d -t slop-env.XXXXXX)
           trap '${pkgs.coreutils}/bin/rm -rf "$SLOP_LAUNCH_DIR"' EXIT
           SLOP_LAUNCHER="$SLOP_LAUNCH_DIR/${jailedName}"
           ${pkgs.gnused}/bin/sed 's|/__SLOP_ENV_ACCOUNT__|/'"$SLOP_ACCOUNT"'|g' ${jailedSrc} > "$SLOP_LAUNCHER"
           ${pkgs.coreutils}/bin/chmod +x "$SLOP_LAUNCHER"
-          ${apiKeyCase}'';
+          ${apiKeyCase}${githubTokenResolve}'';
 
         # ADR-0018 hybrid preamble for the GLOBAL launcher path: resolve an
         # Account AND a runtime projectName from $PWD, so one baked config works
@@ -266,7 +326,7 @@ let
           _slop_cred_dir="$HOME/.local/state/claude/accounts/$SLOP_ACCOUNT"
           mkdir -p "$CLAUDE_CONFIG_DIR" "$_slop_cred_dir" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
           touch "$_slop_cred_dir/.credentials.json"
-          [ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+          ${identitySeed "$_slop_cred_dir"}
           SLOP_LAUNCH_DIR=$(${pkgs.coreutils}/bin/mktemp -d -t slop-env.XXXXXX)
           trap '${pkgs.coreutils}/bin/rm -rf "$SLOP_LAUNCH_DIR"' EXIT
           SLOP_LAUNCHER="$SLOP_LAUNCH_DIR/${jailedName}"
@@ -275,7 +335,7 @@ let
             -e 's|/__SLOP_ENV_ACCOUNT__|/'"$SLOP_ACCOUNT"'|g' \
             ${jailedSrc} > "$SLOP_LAUNCHER"
           ${pkgs.coreutils}/bin/chmod +x "$SLOP_LAUNCHER"
-          ${apiKeyCase}'';
+          ${apiKeyCase}${githubTokenResolve}'';
 
         # Account-prep selector: the runtime-projectName hybrid on the global
         # (placeholder) path, the eval-baked-projectName prep on the template
@@ -299,7 +359,7 @@ let
           export CLAUDE_EXCHANGE_DIR="$CLAUDE_CONFIG_DIR/exchange"
           mkdir -p "$CLAUDE_CONFIG_DIR" "$CLAUDE_SHARED_DIR" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
           touch "$CLAUDE_SHARED_DIR/.credentials.json"
-          [ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+          ${identitySeed "$CLAUDE_SHARED_DIR"}${githubTokenResolve}
         '';
 
         # Per-invocation projectName resolution + sed-substitution of the
@@ -353,7 +413,7 @@ let
               ${placeholderAccountLaunchPrep "${jailedClaude}/bin/jailed-claude" "jailed-claude"}
               exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
                 -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
-                $SLOP_API_KEY_FWD ${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
+                $SLOP_API_KEY_FWD ${ghTokenFwdRef}${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
                 "$SLOP_LAUNCHER" "$@"
             ''
           else if usesPlaceholder then
@@ -362,7 +422,7 @@ let
               ${placeholderPreamble "${jailedClaude}/bin/jailed-claude"}
               exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
                 -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
-                ${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
+                ${ghTokenFwdRef}${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
                 "$SLOP_LAUNCHER" "$@"
             ''
           else
@@ -376,7 +436,7 @@ let
               }
               exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
                 -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
-                ${lib.optionalString accountsActive "$SLOP_API_KEY_FWD "}${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
+                ${lib.optionalString accountsActive "$SLOP_API_KEY_FWD "}${ghTokenFwdRef}${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
                 ${if accountsActive then ''"$SLOP_LAUNCHER"'' else "${jailedClaude}/bin/jailed-claude"} "$@"
             ''
         );
@@ -437,7 +497,7 @@ let
             export CLAUDE_EXCHANGE_DIR="$CLAUDE_CONFIG_DIR/exchange"
             mkdir -p "$CLAUDE_CONFIG_DIR" "$CLAUDE_SHARED_DIR" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
             touch "$CLAUDE_SHARED_DIR/.credentials.json"
-            [ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+            ${identitySeed "$CLAUDE_SHARED_DIR"}
 
             # Setup checks
             _setup_ok=1
@@ -466,12 +526,12 @@ let
             claude() {
             	mkdir -p "$CLAUDE_CONFIG_DIR" "$CLAUDE_SHARED_DIR" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
             	touch "$CLAUDE_SHARED_DIR/.credentials.json"
-            	[ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+            	${identitySeed "$CLAUDE_SHARED_DIR"}${githubTokenResolve}
             	sandboxed -q ${egressFlags} \
             		-e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
             		${
                 lib.concatMapStrings (v: "-e ${v} \\\n\t\t") extraSandboxedEnvForwards
-              }setpriv --ambient-caps=-sys_nice -- jailed-claude "$@"
+              }${ghTokenFwdRef}setpriv --ambient-caps=-sys_nice -- jailed-claude "$@"
             }
             alias jail-shell="sandboxed -q -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR -- setpriv --ambient-caps=-sys_nice -- jailed-shell"${lib.optionalString accountsActive ''
 
@@ -487,7 +547,7 @@ let
               			-e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
               			${
                    lib.concatMapStrings (v: "-e ${v} ") extraSandboxedEnvForwards
-                 }$SLOP_API_KEY_FWD setpriv --ambient-caps=-sys_nice -- "$SLOP_LAUNCHER" "$@"
+                 }$SLOP_API_KEY_FWD ${ghTokenFwdRef}setpriv --ambient-caps=-sys_nice -- "$SLOP_LAUNCHER" "$@"
               	)
               }
               # A function shares the jail-shell name with the alias above; the
