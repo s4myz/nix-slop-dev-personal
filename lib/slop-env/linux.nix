@@ -47,6 +47,13 @@ let
       # reproduces today's single shared-credential behaviour byte-for-byte.
       accounts ? { },
       defaultAccount ? null,
+      # Open egress (ADR-0016, default OFF). When true the claude launcher
+      # passes `--open-egress` to sandboxed instead of the Anthropic --allow
+      # flags, dropping the IP filter so the agent can reach any host. The
+      # restricted jail-shell is intentionally unaffected (it stays the
+      # secret-safe escape hatch). Consumed only in the built-in claude arm
+      # below; the pi/opencode profile builders keep their own allow lists.
+      openEgress ? false,
     }:
     # Profiles that supply their own Linux builder (e.g. pi) take it; Claude is
     # the built-in default path below, kept byte-identical (ADR-0009).
@@ -116,6 +123,17 @@ let
         sandboxedPackages = [ sandboxed ];
 
         usesPlaceholder = projectName == projectNamePlaceholder;
+
+        # Egress flags substituted into the four claude launcher sites (the two
+        # `claude` writeShellScriptBin arms and the two shellHook claude()
+        # variants). Default: the Anthropic allowlist, byte-identical to before.
+        # openEgress: a single --open-egress, which the sandboxed wrapper reads
+        # to drop the IP filter entirely (ADR-0016).
+        egressFlags =
+          if openEgress then
+            "--open-egress"
+          else
+            "--allow api.anthropic.com --allow platform.claude.com --allow 2607:6bc0::/32";
 
         # ADR-0014: Accounts are opt-in. Declaring any Account switches this
         # Slop Env into the per-Account regime; an empty registry leaves every
@@ -288,7 +306,7 @@ let
             ''
               set -euo pipefail
               ${placeholderPreamble "${jailedClaude}/bin/jailed-claude"}
-              exec ${sandboxed}/bin/sandboxed -q --allow api.anthropic.com --allow platform.claude.com --allow 2607:6bc0::/32 \
+              exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
                 -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
                 ${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
                 "$SLOP_LAUNCHER" "$@"
@@ -302,7 +320,7 @@ let
                 else
                   concretePreamble
               }
-              exec ${sandboxed}/bin/sandboxed -q --allow api.anthropic.com --allow platform.claude.com --allow 2607:6bc0::/32 \
+              exec ${sandboxed}/bin/sandboxed -q ${egressFlags} \
                 -e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
                 ${lib.optionalString accountsActive "$SLOP_API_KEY_FWD "}${pkgs.util-linux}/bin/setpriv --ambient-caps=-sys_nice -- \
                 ${if accountsActive then ''"$SLOP_LAUNCHER"'' else "${jailedClaude}/bin/jailed-claude"} "$@"
@@ -382,7 +400,7 @@ let
             	mkdir -p "$CLAUDE_CONFIG_DIR" "$CLAUDE_SHARED_DIR" "$TMPDIR" "$CLAUDE_EXCHANGE_DIR"
             	touch "$CLAUDE_SHARED_DIR/.credentials.json"
             	[ -s "$CLAUDE_CONFIG_DIR/.claude.json" ] || echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
-            	sandboxed -q --allow api.anthropic.com --allow platform.claude.com --allow 2607:6bc0::/32 \
+            	sandboxed -q ${egressFlags} \
             		-e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
             		${
                 lib.concatMapStrings (v: "-e ${v} \\\n\t\t") extraSandboxedEnvForwards
@@ -398,7 +416,7 @@ let
               # jailed launcher is resolved off PATH and Account-rewritten per run.
               claude() {
               	(
-              		${accountLaunchPrep ''"$(command -v jailed-claude)"'' "jailed-claude"}sandboxed -q --allow api.anthropic.com --allow platform.claude.com --allow 2607:6bc0::/32 \
+              		${accountLaunchPrep ''"$(command -v jailed-claude)"'' "jailed-claude"}sandboxed -q ${egressFlags} \
               			-e CLAUDE_CONFIG_DIR -e TMPDIR -e CLAUDE_EXCHANGE_DIR \
               			${
                    lib.concatMapStrings (v: "-e ${v} ") extraSandboxedEnvForwards

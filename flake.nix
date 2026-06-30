@@ -575,6 +575,10 @@
                 account-apikey-unreadable = import ./tests/account-apikey-unreadable.nix {
                   inherit self pkgs;
                 };
+
+                open-egress-launcher = import ./tests/open-egress-launcher.nix {
+                  inherit self pkgs;
+                };
               }
             else
               { }
