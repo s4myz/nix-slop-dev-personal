@@ -54,6 +54,12 @@ let
       # secret-safe escape hatch). Consumed only in the built-in claude arm
       # below; the pi/opencode profile builders keep their own allow lists.
       openEgress ? false,
+      # Live nix in the jail (ADR-0017, default OFF, NixOS-only). When true,
+      # mkJailCombinators binds /nix/store (ro) + the nix daemon socket so the
+      # in-jail `nix` talks to the host daemon and `nix shell nixpkgs#X` works.
+      # The agent becomes an untrusted nix client. Consumed only in the
+      # built-in claude arm.
+      nixInJail ? false,
     }:
     # Profiles that supply their own Linux builder (e.g. pi) take it; Claude is
     # the built-in default path below, kept byte-identical (ADR-0009).
@@ -102,6 +108,7 @@ let
                 basePkgs
                 projectPkgs
                 projectEnv
+                nixInJail
                 ;
             }
             # When Accounts are declared, bake the __SLOP_ENV_ACCOUNT__

@@ -159,6 +159,11 @@ in
       # the launcher sed-substitutes it (slash-anchored) at invocation.
       accountSessionSuffix ? "",
       accountCredFile ? null,
+      # ADR-0017 live nix-in-jail. When true, bind the whole /nix/store (ro)
+      # plus the nix daemon socket so the in-jail `nix` talks to the host
+      # daemon and `nix shell nixpkgs#X` resolves. Default false keeps the
+      # combinator list byte-identical. NixOS-only.
+      nixInJail ? false,
     }:
     let
       sharedDir = "~/.local/state/claude/shared";
@@ -271,6 +276,23 @@ in
       # expands itself; set-env stores it verbatim.
       (set-env "WORKTRUNK_WORKTREE_PATH" ".git/slop-worktrees/{{branch|sanitize}}")
       (add-pkg-deps (basePkgs ++ projectPkgs))
+    ]
+    # ADR-0017: live nix in the jail. Bind the whole store read-only (so the
+    # daemon can realise arbitrary nixpkgs closures the agent then reads —
+    # add-pkg-deps binds only the agent's own closure) and the nix daemon
+    # socket (so the in-jail `nix` talks to the host daemon). NIX_REMOTE=daemon
+    # removes client store-mode ambiguity under the cleared env; /etc/nix is
+    # deep-bound so the experimental-features config and the system flake
+    # registry (which resolves `nixpkgs#`) resolve through the /etc/static →
+    # store symlink chain. Off by default ⇒ byte-identical combinator list.
+    # With open egress (ADR-0016) the daemon socket adds no exfil vector; the
+    # agent is an untrusted nix client (trusted-users excludes it).
+    ++ lib.optionals nixInJail [
+      (c.ro-bind "/nix/store" "/nix/store")
+      (c.try-rw-bind "/nix/var/nix/daemon-socket/socket" "/nix/var/nix/daemon-socket/socket")
+      (c.set-env "NIX_REMOTE" "daemon")
+      (c.runtime-deep-ro-bind "/etc/nix")
+      (c.try-readwrite (c.noescape "~/.local/state/nix"))
     ]
     # ADR-0014: for an active Account (accountCredFile set) forward
     # ANTHROPIC_API_KEY through the jail's `env -i`, so an apikey Account's

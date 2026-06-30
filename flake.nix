@@ -579,6 +579,10 @@
                 open-egress-launcher = import ./tests/open-egress-launcher.nix {
                   inherit self pkgs;
                 };
+
+                nix-in-jail-combinators = import ./tests/nix-in-jail-combinators.nix {
+                  inherit self pkgs;
+                };
               }
             else
               { }
