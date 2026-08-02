@@ -83,6 +83,9 @@
               "jail"
               "mkBins"
               "mkShell"
+              "mkSlop"
+              "mkSlopAccount"
+              "personalDefaults"
               "profiles"
             ];
             slopActual = builtins.attrNames slop;
@@ -273,6 +276,7 @@
               "mkBins"
               "mkShell"
               "mkSlop"
+              "mkSlopAccount"
               "personalDefaults"
               "profiles"
             ];
@@ -488,6 +492,16 @@
             nixos-module = import ./tests/nixos-module.nix {
               inherit nixpkgs pkgs system;
               sandboxedModule = self.nixosModules.sandboxed;
+            };
+
+            per-account-slop-commands = import ./tests/per-account-slop-commands.nix {
+              inherit self pkgs;
+            };
+
+            per-account-slop-module = import ./tests/per-account-slop-module.nix {
+              inherit nixpkgs pkgs system;
+              sandboxedModule = self.nixosModules.sandboxed;
+              slopModule = self.nixosModules.slop;
             };
 
             wrapper-tool-resolution = import ./tests/wrapper-tool-resolution.nix {

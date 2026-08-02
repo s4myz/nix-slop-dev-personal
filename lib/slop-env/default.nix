@@ -87,7 +87,11 @@ in
   # ADR-0018 global launcher builder. Wraps a placeholder+accounts claude /
   # jail-shell pair (from mkBins) into a single `slop <account>` command usable
   # from any directory. See lib/slop-env/slop-command.nix.
-  inherit (slopCommand) mkSlop;
+  #
+  # `mkSlopAccount` (ADR-0021) is the per-Account variant of the same wrapper:
+  # one `slop-<account>` command per identity instead of one `slop` taking the
+  # Account as an argument.
+  inherit (slopCommand) mkSlop mkSlopAccount;
 
   # ADR-0016/0017 personal posture. The open-egress + live-nix CLAUDE.md the
   # `slop` module/example default to (the lib default CLAUDE.md stays

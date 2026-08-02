@@ -48,4 +48,44 @@ in
         exec claude "$@"
       '';
     };
+
+  # ADR-0021 per-Account launcher. Same wrapper as `mkSlop`, but with the
+  # Account baked in rather than read from $1, exposed as `slop-<account>`:
+  #
+  #   slop-1 [args...]            -> jailed claude under Account `1`
+  #   slop-1 --shell [args...]    -> restricted jail-shell under Account `1`
+  #
+  # One command per identity means the Account can't be omitted or mistyped at
+  # the call site — the wrong-identity-at-a-repo failure `defaultAccount = null`
+  # guards against becomes unrepresentable. `--shell` moves to a flag on the
+  # command (there is no positional Account left to precede).
+  #
+  # `account` still flows through the bins' own deny-by-default
+  # accountResolveValidate, so a command built for an Account outside the baked
+  # registry refuses to launch exactly as `slop <bad-account>` does.
+  mkSlopAccount =
+    {
+      claudeBin,
+      jailShellBin,
+      account,
+    }:
+    pkgs.writeShellApplication {
+      name = "slop-${account}";
+      runtimeInputs = [
+        claudeBin
+        jailShellBin
+      ];
+      text = ''
+        mode=agent
+        if [ "''${1:-}" = "--shell" ]; then
+          mode=shell
+          shift
+        fi
+        export NIX_SLOP_DEV_ACCOUNT=${lib.escapeShellArg account}
+        if [ "$mode" = shell ]; then
+          exec jail-shell "$@"
+        fi
+        exec claude "$@"
+      '';
+    };
 }

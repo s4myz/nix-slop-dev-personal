@@ -335,6 +335,28 @@ slop --shell work          # restricted, network-confined shell (secret work)
 
 `slop work` in `~/a` and `~/b` get isolated session roots (`projects/a/work`, `projects/b/work`); `slop work` and `slop personal` in one directory never clobber each other. A copyable starting point lives in [`examples/personal/`](examples/personal/flake.nix) (it also exposes `nix run .#slop -- work` without the module).
 
+#### One command per Account
+
+`defaultAccount = null` guarantees the identity is always *stated*, but not that it is *correct* — `slop work` in a personal repo is a well-formed command. If your Accounts are few and fixed, `perAccountCommands` installs one command per identity instead, so the wrong-identity launch is unrepresentable ([ADR-0021](docs/adr/0021-per-account-slop-commands.md)):
+
+```nix
+programs.slop = {
+  enable = true;
+  accounts = { "1".type = "oauth"; "2".type = "oauth"; };
+  defaultAccount = null;
+  perAccountCommands = true;    # build slop-1 and slop-2
+  installBaseCommand = false;   # ...and drop the positional `slop`
+};
+```
+
+```sh
+slop-1                     # jailed claude as Account 1
+slop-2                     # jailed claude as Account 2
+slop-1 --shell             # restricted, network-confined shell as Account 1
+```
+
+Both options default to the previous behaviour (`perAccountCommands = false`, `installBaseCommand = true`), so existing configurations are unchanged. Enabling both leaves `slop`, `slop-1` and `slop-2` all installed.
+
 Two opt-in knobs (also available directly on `mkShell`/`mkBins`), default **on** for the `slop` module:
 
 - **`openEgress`** — drop the IP egress filter entirely; the agent reaches any host. The **filesystem Jail becomes the only barrier**, so the reachable surface is just the project CWD, the active Account's OAuth token, and the bound caches — never `~/.ssh`, cloud/git credentials, or other Accounts' tokens. auditd still logs every connect (`sandboxed --log`).

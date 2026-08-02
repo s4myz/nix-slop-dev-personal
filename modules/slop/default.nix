@@ -15,6 +15,10 @@ flake:
 # nixpkgs#X` in-jail. `slop --shell <account>` gives the restricted,
 # network-confined jail-shell escape hatch for secret work.
 #
+# ADR-0021 adds an alternative command style: `perAccountCommands` installs one
+# `slop-<account>` per Account, and `installBaseCommand = false` drops the
+# positional form, so every launch names its identity in the command itself.
+#
 # Requires security.sandboxed.enable (NOPASSWD sudo + auditd prerequisites).
 let
   cfg = config.programs.slop;
@@ -45,11 +49,21 @@ let
     jailShellBin = bins.jail-shell;
     accountNames = builtins.attrNames cfg.accounts;
   };
+
+  # ADR-0021: one `slop-<account>` command per declared Account. Built from the
+  # same bins, so the two command styles are the same jail under the hood.
+  perAccountCmds = lib.mapAttrsToList (
+    account: _:
+    slop.mkSlopAccount {
+      claudeBin = bins.agent;
+      jailShellBin = bins.jail-shell;
+      inherit account;
+    }
+  ) cfg.accounts;
 in
 {
   options.programs.slop = {
-    enable = lib.mkEnableOption ''
-      the global `slop <account>` jailed Claude launcher (open egress + live nix)'';
+    enable = lib.mkEnableOption "the global `slop <account>` jailed Claude launcher (open egress + live nix)";
 
     accounts = lib.mkOption {
       type = lib.types.attrsOf (
@@ -89,6 +103,30 @@ in
         Account used when NIX_SLOP_DEV_ACCOUNT is unset. null (the default)
         makes the account always explicit (`slop <account>`), so you can never
         fire the wrong identity at a repo.
+      '';
+    };
+
+    perAccountCommands = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Also install one `slop-<account>` command per declared Account
+        (ADR-0021), e.g. accounts named `1` and `2` yield `slop-1` and `slop-2`.
+        Each bakes its identity in, so the Account cannot be omitted or
+        mistyped at the call site; `slop-<account> --shell` is the restricted
+        jail-shell for that Account. false (the default) installs only the
+        positional `slop <account>` command, byte-for-byte as before.
+      '';
+    };
+
+    installBaseCommand = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Install the positional `slop <account>` command. Set false alongside
+        perAccountCommands to expose ONLY the per-Account commands, so every
+        launch names its identity in the command itself. Setting both this and
+        perAccountCommands false installs nothing and is refused.
       '';
     };
 
@@ -176,7 +214,22 @@ in
           the NOPASSWD sudo + auditd prerequisites the sandboxed wrapper needs).
         '';
       }
+      {
+        assertion = cfg.installBaseCommand || cfg.perAccountCommands;
+        message = ''
+          programs.slop installs no command: installBaseCommand and
+          perAccountCommands are both false. Enable at least one.
+        '';
+      }
+      {
+        assertion = !cfg.perAccountCommands || cfg.accounts != { };
+        message = ''
+          programs.slop.perAccountCommands is set but no accounts are declared,
+          so no slop-<account> command would be built. Declare programs.slop.accounts.
+        '';
+      }
     ];
-    environment.systemPackages = [ slopCmd ];
+    environment.systemPackages =
+      lib.optional cfg.installBaseCommand slopCmd ++ lib.optionals cfg.perAccountCommands perAccountCmds;
   };
 }
