@@ -36,6 +36,7 @@ let
         openEgress
         nixInJail
         shareIdentityFile
+        bypassPermissions
         ;
     }
     // lib.optionalAttrs (cfg.agentMdFile != null) { inherit (cfg) agentMdFile; }
@@ -161,6 +162,17 @@ in
         (ADR-0020). The OAuth token (.credentials.json) is already per-Account
         cross-project; this extends the same to the identity file. Default true
         for this module (the personal "log in once" posture).
+      '';
+    };
+
+    bypassPermissions = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Always launch the agent in bypass-permissions mode with the danger
+        disclaimer pre-accepted, so no permission prompts and no warning
+        dialog ever appear. Sane only because the filesystem Jail — not
+        Claude's permission system — is the safety boundary here.
       '';
     };
 

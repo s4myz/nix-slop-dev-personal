@@ -78,6 +78,14 @@ let
       # project. Default false keeps the combinator list + launchers
       # byte-identical; the personal posture (slop module / example) opts in.
       shareIdentityFile ? false,
+      # Always launch in bypass-permissions mode (default OFF). When true the
+      # jail-written settings.json sets permissions.defaultMode =
+      # "bypassPermissions" and skipDangerousModePermissionPrompt = true, so
+      # every session starts with permission prompts off and the bypass
+      # warning dialog never appears. Only sane because the Jail (not
+      # Claude's permission prompts) is the safety boundary. Claude-profile
+      # only; default false passes the profile settings through byte-identical.
+      bypassPermissions ? false,
     }:
     # Profiles that supply their own Linux builder (e.g. pi) take it; Claude is
     # the built-in default path below, kept byte-identical (ADR-0009).
@@ -112,7 +120,25 @@ let
     else
       let
         claudeMd = agent.mkContext { inherit agentMdFile rulesDir; };
-        claudeSettings = agent.settings;
+        # bypassPermissions merges its two keys into the profile settings;
+        # claude reads the jail-written settings.json as userSettings (via
+        # CLAUDE_CONFIG_DIR), which is where it looks for both.
+        claudeSettings =
+          if bypassPermissions then
+            let
+              baseSettings = builtins.fromJSON agent.settings;
+            in
+            builtins.toJSON (
+              baseSettings
+              // {
+                skipDangerousModePermissionPrompt = true;
+                permissions = (baseSettings.permissions or { }) // {
+                  defaultMode = "bypassPermissions";
+                };
+              }
+            )
+          else
+            agent.settings;
 
         jailCombinators =
           (agent.mkJailCombinators (
