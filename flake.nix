@@ -792,7 +792,15 @@
               else
                 pkgs.callPackage ./packages/sandboxed/default.nix { };
             prereqGuidance = if isDarwin then null else self.packages.${system}.prereq-guidance;
-            claude-pkg = llm-agents.packages.${system}.claude-code;
+            # Claude from nixpkgs unstable (not llm-agents) so `nix flake
+            # update nixpkgs-unstable` tracks the newest claude-code nixpkgs
+            # ships. An import rather than legacyPackages because claude-code
+            # is unfree and needs allowUnfree at pkgs-construction time.
+            claude-pkg =
+              (import nixpkgs-unstable {
+                inherit system;
+                config.allowUnfree = true;
+              }).claude-code;
             pi-pkg = llm-agents.packages.${system}.pi;
             opencode-pkg = llm-agents.packages.${system}.opencode;
             # Linux: jail-nix's __functor (bwrap-based combinators).
