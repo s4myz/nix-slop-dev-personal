@@ -494,6 +494,11 @@
               sandboxedModule = self.nixosModules.sandboxed;
             };
 
+            sudoers-tool-path-agreement = import ./tests/sudoers-tool-path-agreement.nix {
+              inherit nixpkgs pkgs system;
+              sandboxedModule = self.nixosModules.sandboxed;
+            };
+
             per-account-slop-commands = import ./tests/per-account-slop-commands.nix {
               inherit self pkgs;
             };
@@ -770,7 +775,22 @@
           in
           import ./lib/slop-env {
             inherit pkgs;
-            sandboxed = self.packages.${system}.sandboxed;
+            # Linux: build the wrapper from the CONSUMER's pkgs rather than
+            # self.packages.<system>.sandboxed. The wrapper embeds Nix store
+            # paths for the five privileged tools (ADR-0002) and the NixOS
+            # module's sudoers rules grant those paths from the consumer's
+            # pkgs — take them from two different nixpkgs and sudo denies every
+            # launch. Both sides being on "nixos-26.05" is not enough; a drifted
+            # rev is enough to break it.
+            #
+            # Darwin keeps self.packages: Seatbelt needs no sudo, so there is no
+            # sudoers rule to agree with, and the Darwin wrapper is overridden
+            # per-jail by the profiles anyway.
+            sandboxed =
+              if isDarwin then
+                self.packages.${system}.sandboxed
+              else
+                pkgs.callPackage ./packages/sandboxed/default.nix { };
             prereqGuidance = if isDarwin then null else self.packages.${system}.prereq-guidance;
             claude-pkg = llm-agents.packages.${system}.claude-code;
             pi-pkg = llm-agents.packages.${system}.pi;

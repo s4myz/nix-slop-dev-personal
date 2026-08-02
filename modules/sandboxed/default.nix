@@ -14,10 +14,19 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = flake.packages.${pkgs.stdenv.hostPlatform.system}.sandboxed.override {
+      # Built from the CONSUMER's pkgs, not flake.packages.<system>.sandboxed.
+      # ADR-0002 has the wrapper embed Nix store paths for the five privileged
+      # tools, and relies on the sudoers rules below granting exactly those
+      # paths. Those rules are built from `pkgs` (the consumer's nixpkgs), so
+      # the wrapper must be too — otherwise a consumer whose nixpkgs has drifted
+      # from this flake's gets a wrapper calling e.g.
+      # systemd-260.1/bin/systemd-run while sudo permits only
+      # systemd-260.2/bin/systemd-run, and every launch dies on a password
+      # prompt. Both being "nixos-26.05" is not enough; the revs must match.
+      default = pkgs.callPackage ../../packages/sandboxed/default.nix {
         stateDir = cfg.stateDir;
       };
-      defaultText = lib.literalExpression "sandboxed built with configured stateDir";
+      defaultText = lib.literalExpression "sandboxed built from the consumer's pkgs with the configured stateDir";
       description = "The sandboxed package to install.";
     };
 
