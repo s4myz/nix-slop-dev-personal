@@ -3,8 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-    # Point this at YOUR fork of nix-slop-dev.
-    nix-slop-dev.url = "github:pete3n/nix-slop-dev";
+    # Point this at YOUR fork of nix-slop-dev. This branch of this fork carries
+    # the personal posture (open egress + live nix + the global launcher).
+    nix-slop-dev.url = "github:s4myz/nix-slop-dev-personal?ref=feat/personal-nixos-slop-env";
   };
 
   outputs =
