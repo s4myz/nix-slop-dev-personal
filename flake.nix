@@ -410,7 +410,8 @@
                   echo "Codex config.toml is store-injected and cannot record permission grants" >&2
                   exit 1
                 fi
-                ${pkgs.gnugrep}/bin/grep -q 'SLOP_CODEX_CONFIG_V1' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q 'SLOP_CODEX_CONFIG_V2' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q 'context-remaining-percent' "$launcher"
                 touch "$out"
               '';
 

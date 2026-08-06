@@ -39,6 +39,10 @@ in
   defaultClaudeSettings = builtins.toJSON {
     autoUpdaterStatus = "disabled";
     theme = "dark-ansi";
+    statusLine = {
+      type = "command";
+      command = "jq -r '(.context_window.used_percentage // 0 | floor) as $used | \"Context: \\($used)% used (\\(100 - $used)% left)\"'";
+    };
     permissions = {
       allow = [ ];
       deny = [ ];
