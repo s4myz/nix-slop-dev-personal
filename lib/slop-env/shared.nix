@@ -185,6 +185,13 @@ in
       # unattended/long-running sessions. The token path is baked, never the
       # secret. Default false keeps the combinator list byte-identical.
       githubTokenForward ? false,
+      # GitLab token wire-in. When true, forward GITLAB_TOKEN (read by the
+      # launcher from gitlabTokenFile) through the jail's `env -i`, so the agent
+      # can reach a GitLab API over the VPN. API only — deliberately no git
+      # credential helper, so GIT_CONFIG_COUNT stays "1" and the GitHub HTTPS
+      # push path is untouched. Default false keeps the combinator list
+      # byte-identical.
+      gitlabTokenForward ? false,
       # ADR-0017 live nix-in-jail. When true, bind the whole /nix/store (ro)
       # plus the nix daemon socket so the in-jail `nix` talks to the host
       # daemon and `nix shell nixpkgs#X` resolves. Default false keeps the
@@ -360,5 +367,12 @@ in
       (c.set-env "GIT_CONFIG_KEY_0" "credential.https://github.com.helper")
       (c.set-env "GIT_CONFIG_VALUE_0" "!gh auth git-credential")
     ]
+    # GitLab token wire-in. API access only: forward the launcher-read
+    # GITLAB_TOKEN and stop there. No credential helper, because adding one
+    # means bumping GIT_CONFIG_COUNT above — a second set-env without the bump
+    # is silently ignored by git, and HTTPS push to the VPN GitLab needs a
+    # hosts entry anyway (public DNS points the hostname elsewhere). Push, if
+    # ever wanted, is cheaper over SSH by IP.
+    ++ lib.optional gitlabTokenForward (c.try-fwd-env "GITLAB_TOKEN")
     ++ lib.mapAttrsToList (key: value: c.set-env key value) projectEnv;
 }

@@ -43,6 +43,7 @@ let
     // lib.optionalAttrs (cfg.rulesDir != null) { inherit (cfg) rulesDir; }
     // lib.optionalAttrs (cfg.skillsDir != null) { inherit (cfg) skillsDir; }
     // lib.optionalAttrs (cfg.githubTokenFile != null) { inherit (cfg) githubTokenFile; }
+    // lib.optionalAttrs (cfg.gitlabTokenFile != null) { inherit (cfg) gitlabTokenFile; }
   );
 
   slopCmd = slop.mkSlop {
@@ -190,6 +191,28 @@ in
         (launches without push auth, prints a stderr note), so it is safe to set
         this path before the secret exists — the next launch after a readable
         token appears there picks it up. null (the default) wires nothing.
+      '';
+    };
+
+    gitlabTokenFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Runtime-readable path to a GitLab token (e.g. /run/agenix/gitlab-token).
+        When set, the launcher reads it and forwards GITLAB_TOKEN into the jail
+        so the agent can reach a GitLab API — including one only routable over a
+        VPN, since the jail shares the host's network namespace. The path is
+        baked, never the secret.
+
+        API access only. Unlike githubTokenFile this wires no git credential
+        helper, so `git push` over HTTPS is not authenticated and
+        GIT_CONFIG_COUNT is left alone. Push, if wanted later, is cheaper over
+        SSH by IP than by teaching the jail to resolve a split-horizon hostname.
+
+        With openEgress the token is reachable by anything in the jail — scope
+        it narrowly. Best-effort: a missing/unreadable file at launch is a
+        non-fatal skip (prints a stderr note), so it is safe to set this path
+        before the secret exists. null (the default) wires nothing.
       '';
     };
 

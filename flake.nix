@@ -613,6 +613,10 @@
                   inherit self pkgs;
                 };
 
+                gitlab-token-combinators = import ./tests/gitlab-token-combinators.nix {
+                  inherit self pkgs;
+                };
+
                 identity-sharing-combinators = import ./tests/identity-sharing-combinators.nix {
                   inherit self pkgs;
                 };
