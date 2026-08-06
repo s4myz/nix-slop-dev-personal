@@ -410,8 +410,8 @@
                   echo "Codex config.toml is store-injected and cannot record permission grants" >&2
                   exit 1
                 fi
-                ${pkgs.gnugrep}/bin/grep -q 'SLOP_CODEX_CONFIG_V4' "$launcher"
-                ${pkgs.gnugrep}/bin/grep -Fq 'status_line = ["used-tokens"]' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q 'SLOP_CODEX_CONFIG_V5' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -Fq 'status_line = ["context-used"]' "$launcher"
                 touch "$out"
               '';
 
