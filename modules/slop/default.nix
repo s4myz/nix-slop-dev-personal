@@ -62,6 +62,25 @@ let
       inherit account;
     }
   ) cfg.accounts;
+
+  codexBins = slop.mkBins {
+    agent = slop.profiles.codex;
+    inherit (cfg) openEgress nixInJail;
+    skillsDir = cfg.skillsDir;
+    githubTokenFile = cfg.githubTokenFile;
+    gitlabTokenFile = cfg.gitlabTokenFile;
+  };
+  slop3 = pkgs.writeShellApplication {
+    name = "slop-3";
+    runtimeInputs = [ codexBins.agent codexBins.jail-shell ];
+    text = ''
+      if [ "''${1:-}" = "--shell" ]; then
+        shift
+        exec jail-shell "$@"
+      fi
+      exec codex "$@"
+    '';
+  };
 in
 {
   options.programs.slop = {
@@ -238,6 +257,17 @@ in
       default = null;
       description = "Skills bundle bound read-only into the jail (null = none).";
     };
+
+    codexEnable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Install `slop-3`, a jailed Codex CLI launcher using the same open-egress,
+        live-Nix, skills, GitHub-token, and GitLab-token policy as slop-1/2.
+        Codex authentication is persisted separately under
+        ~/.local/state/codex/identity.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -265,6 +295,8 @@ in
       }
     ];
     environment.systemPackages =
-      lib.optional cfg.installBaseCommand slopCmd ++ lib.optionals cfg.perAccountCommands perAccountCmds;
+      lib.optional cfg.installBaseCommand slopCmd
+      ++ lib.optionals cfg.perAccountCommands perAccountCmds
+      ++ lib.optional cfg.codexEnable slop3;
   };
 }

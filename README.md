@@ -82,6 +82,9 @@ The project ships the following tools. A full reference can be found at:
 - `opencode` — same zero-touch entry point for opencode
   ([sst/opencode](https://github.com/sst/opencode))
 
+The library additionally exports a Linux-only `slop.profiles.codex` Agent
+Profile. The personal NixOS module uses it for the opt-in `slop-3` command.
+
 Zero-touch entry point allows:
   - **Network** allows:
     - `api.anthropic.com`
@@ -238,7 +241,7 @@ per-project directories to bridge that boundary:
   the agent to ingest, collect outputs (e.g. handoff documents) it leaves
   for you. Persists across agent runs. Surfaced to the agent under an
   Agent-Profile-specific env var: `CLAUDE_EXCHANGE_DIR`,
-  `OPENCODE_EXCHANGE_DIR`, or `PI_EXCHANGE_DIR`.
+  `OPENCODE_EXCHANGE_DIR`, `PI_EXCHANGE_DIR`, or `CODEX_EXCHANGE_DIR`.
 
 The shell prints the Exchange path when you enter the Slop Env. Both live
 outside the project working tree and are scoped per `projectName`, not

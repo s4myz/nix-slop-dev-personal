@@ -393,6 +393,7 @@ in
       extraShellHook,
       extraSandboxedEnvForwards,
       engine,
+      ...
     }:
     let
       inherit (engine)
@@ -574,6 +575,7 @@ in
       extraShellHook,
       extraSandboxedEnvForwards,
       engine,
+      ...
     }:
     let
       inherit (engine)

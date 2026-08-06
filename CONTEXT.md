@@ -41,7 +41,8 @@ user "enters" when they run their agent (e.g. `claude`, `pi`) or
 greenfield projects) and the `apps.${system}.{claude,jail-shell,pi,opencode}`
 zero-touch entry points (for existing-flake projects). Which agent it confines
 is set by an Agent Profile — Claude Code by default; Pi via the `pi-agent`
-template; opencode via the `opencode` template. Combines
+template; opencode via the `opencode` template; or Codex via the Linux library
+profile used by the personal NixOS module. Combines
 both confinement boundaries into one artifact; an agent run outside a Slop Env
 has neither.
 _Avoid_: agent shell (overloaded — used generically for any AI session),
@@ -76,7 +77,8 @@ documents) for the user to collect. Persists across agent runs and lives
 outside both the project working tree and the agent's private temp. Scoped
 per Slop Env (per `projectName`), not shared across projects. Standardised
 across every Agent Profile, but surfaced to the agent under a profile-specific
-env var: `CLAUDE_EXCHANGE_DIR`, `OPENCODE_EXCHANGE_DIR`, or `PI_EXCHANGE_DIR`.
+env var: `CLAUDE_EXCHANGE_DIR`, `OPENCODE_EXCHANGE_DIR`, `PI_EXCHANGE_DIR`, or
+`CODEX_EXCHANGE_DIR`.
 _Avoid_: tmp, scratch (that's Scratch), share (collides with the
 shared-credentials concept)
 

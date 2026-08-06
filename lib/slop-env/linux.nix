@@ -108,6 +108,10 @@ let
           extraCombinators
           extraShellHook
           extraSandboxedEnvForwards
+          openEgress
+          nixInJail
+          githubTokenFile
+          gitlabTokenFile
           ;
         engine = {
           inherit

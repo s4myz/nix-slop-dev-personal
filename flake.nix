@@ -381,6 +381,34 @@
                 echo "ok" > $out
               '';
 
+            codex-profile =
+              let
+                slop = self.lib.slopEnv pkgs;
+                bins = slop.mkBins {
+                  agent = slop.profiles.codex;
+                  openEgress = true;
+                  nixInJail = true;
+                  githubTokenFile = "/var/lib/agents/gh-token";
+                  gitlabTokenFile = "/var/lib/agents/gitlab-token";
+                  skillsDir = ./templates/claude-code/slop-env/claude-config/skills;
+                };
+              in
+              pkgs.runCommand "codex-profile" { } ''
+                launcher=${bins.agent}/bin/codex
+                jail=${bins.jailedAgent}/bin/jailed-codex
+                ${pkgs.gnugrep}/bin/grep -q -- '--open-egress' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q -- '-e GH_TOKEN -e GITHUB_TOKEN' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q -- '-e GITLAB_TOKEN' "$launcher"
+                ${pkgs.gnugrep}/bin/grep -q '__SLOP_ENV_PROJECT_NAME__' "$jail"
+                ${pkgs.gnugrep}/bin/grep -q '/.agents/skills' "$jail"
+                ${pkgs.gnugrep}/bin/grep -q 'CODEX_EXCHANGE_DIR' "$jail"
+                if ${pkgs.gnugrep}/bin/grep -q 'CLAUDE_EXCHANGE_DIR' "$jail"; then
+                  echo "Codex context retained a Claude-only Exchange variable" >&2
+                  exit 1
+                fi
+                touch "$out"
+              '';
+
             apps-pi-scratch-exchange =
               let
                 slop = self.lib.slopEnv pkgs;
@@ -807,6 +835,7 @@
               }).claude-code;
             pi-pkg = llm-agents.packages.${system}.pi;
             opencode-pkg = llm-agents.packages.${system}.opencode;
+            codex-pkg = nixpkgs-unstable.legacyPackages.${system}.codex;
             # Linux: jail-nix's __functor (bwrap-based combinators).
             # Darwin: nix-slop-dev's Seatbelt combinator library.
             jail = if isDarwin then self.lib.jail pkgs else jail-nix.lib.init pkgs;
