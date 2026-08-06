@@ -104,7 +104,7 @@ in
         mkdir -p "$HOME/.local/state/codex/accounts/default" "$CODEX_HOME" "$TMPDIR" "$CODEX_EXCHANGE_DIR"
         touch "$HOME/.local/state/codex/accounts/default/auth.json"
         chmod 600 "$HOME/.local/state/codex/accounts/default/auth.json"
-        # SLOP_CODEX_CONFIG_V2: config must remain writable because Codex
+        # SLOP_CODEX_CONFIG_V3: config must remain writable because Codex
         # records project trust/permission grants here. Repair the 0444 empty
         # placeholder emitted by the original write-text implementation.
         if [ -e "$CODEX_HOME/config.toml" ]; then
@@ -112,27 +112,33 @@ in
         fi
         if [ ! -s "$CODEX_HOME/config.toml" ]; then
           ${pkgs.coreutils}/bin/printf '%s\n' \
-            '# SLOP_CODEX_CONFIG_V2' \
+            '# SLOP_CODEX_CONFIG_V3' \
             'cli_auth_credentials_store = "file"' \
             'approval_policy = "never"' \
             'sandbox_mode = "danger-full-access"' \
             'web_search = "live"' \
             "" \
             '[tui]' \
-            'status_line = ["context-remaining-percent"]' \
+            'status_line = ["context-remaining"]' \
             > "$CODEX_HOME/config.toml"
           chmod 600 "$CODEX_HOME/config.toml"
         fi
         if ${pkgs.gnugrep}/bin/grep -q '^# SLOP_CODEX_CONFIG_V1$' "$CODEX_HOME/config.toml"; then
-          ${pkgs.gnused}/bin/sed -i 's/^# SLOP_CODEX_CONFIG_V1$/# SLOP_CODEX_CONFIG_V2/' "$CODEX_HOME/config.toml"
+          ${pkgs.gnused}/bin/sed -i 's/^# SLOP_CODEX_CONFIG_V1$/# SLOP_CODEX_CONFIG_V3/' "$CODEX_HOME/config.toml"
           if ${pkgs.gnugrep}/bin/grep -q '^\[tui\]$' "$CODEX_HOME/config.toml"; then
-            ${pkgs.gnused}/bin/sed -i '/^\[tui\]$/a status_line = ["context-remaining-percent"]' "$CODEX_HOME/config.toml"
+            ${pkgs.gnused}/bin/sed -i '/^\[tui\]$/a status_line = ["context-remaining"]' "$CODEX_HOME/config.toml"
           else
             ${pkgs.coreutils}/bin/printf '\n%s\n%s\n' \
               '[tui]' \
-              'status_line = ["context-remaining-percent"]' \
+              'status_line = ["context-remaining"]' \
               >> "$CODEX_HOME/config.toml"
           fi
+        fi
+        if ${pkgs.gnugrep}/bin/grep -q '^# SLOP_CODEX_CONFIG_V2$' "$CODEX_HOME/config.toml"; then
+          ${pkgs.gnused}/bin/sed -i \
+            -e 's/^# SLOP_CODEX_CONFIG_V2$/# SLOP_CODEX_CONFIG_V3/' \
+            -e 's/"context-remaining-percent"/"context-remaining"/g' \
+            "$CODEX_HOME/config.toml"
         fi
         SLOP_LAUNCH_DIR=$(${pkgs.coreutils}/bin/mktemp -d -t slop-env.XXXXXX)
         trap '${pkgs.coreutils}/bin/rm -rf "$SLOP_LAUNCH_DIR"' EXIT
