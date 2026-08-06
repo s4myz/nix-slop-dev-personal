@@ -57,12 +57,6 @@ in
         (try-readwrite (noescape codexHome))
         # Codex refreshes auth.json in place, so it must be a writable graft.
         (rw-bind (noescape "${accountHome}/auth.json") (noescape "${codexHome}/auth.json"))
-        (write-text (noescape "${codexHome}/config.toml") ''
-          cli_auth_credentials_store = "file"
-          approval_policy = "never"
-          sandbox_mode = "danger-full-access"
-          web_search = "live"
-        '')
         (write-text (noescape "${codexHome}/AGENTS.md") context)
         (try-readwrite (noescape "${codexHome}/sessions"))
         (try-readwrite (noescape "${codexHome}/archived_sessions"))
@@ -110,6 +104,22 @@ in
         mkdir -p "$HOME/.local/state/codex/accounts/default" "$CODEX_HOME" "$TMPDIR" "$CODEX_EXCHANGE_DIR"
         touch "$HOME/.local/state/codex/accounts/default/auth.json"
         chmod 600 "$HOME/.local/state/codex/accounts/default/auth.json"
+        # SLOP_CODEX_CONFIG_V1: config must remain writable because Codex
+        # records project trust/permission grants here. Repair the 0444 empty
+        # placeholder emitted by the original write-text implementation.
+        if [ -e "$CODEX_HOME/config.toml" ]; then
+          chmod u+rw "$CODEX_HOME/config.toml"
+        fi
+        if [ ! -s "$CODEX_HOME/config.toml" ]; then
+          ${pkgs.coreutils}/bin/printf '%s\n' \
+            '# SLOP_CODEX_CONFIG_V1' \
+            'cli_auth_credentials_store = "file"' \
+            'approval_policy = "never"' \
+            'sandbox_mode = "danger-full-access"' \
+            'web_search = "live"' \
+            > "$CODEX_HOME/config.toml"
+          chmod 600 "$CODEX_HOME/config.toml"
+        fi
         SLOP_LAUNCH_DIR=$(${pkgs.coreutils}/bin/mktemp -d -t slop-env.XXXXXX)
         trap '${pkgs.coreutils}/bin/rm -rf "$SLOP_LAUNCH_DIR"' EXIT
         SLOP_LAUNCHER="$SLOP_LAUNCH_DIR/${baseNameOf jailBinary}"

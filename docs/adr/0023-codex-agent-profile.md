@@ -30,6 +30,10 @@ every project while keeping Codex credentials invisible to slop-1 and slop-2.
 Sessions, history, logs, scratch state, and the user/agent Exchange remain
 per-project. Skills are bound read-only at `~/.agents/skills`.
 
+`config.toml` is seeded once by the launcher and then left writable. Codex
+records project trust and permission grants in that file, so it cannot use the
+Jail's read-only `write-text` injection used for immutable `AGENTS.md`.
+
 The profile consumes the existing `openEgress`, `nixInJail`,
 `githubTokenFile`, and `gitlabTokenFile` controls. Token file contents are read
 only at launch and forwarded through the jail environment; no token value is

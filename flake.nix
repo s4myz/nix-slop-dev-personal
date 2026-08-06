@@ -406,6 +406,11 @@
                   echo "Codex context retained a Claude-only Exchange variable" >&2
                   exit 1
                 fi
+                if ${pkgs.gnugrep}/bin/grep -q 'jail-write-text.*config.toml' "$jail"; then
+                  echo "Codex config.toml is store-injected and cannot record permission grants" >&2
+                  exit 1
+                fi
+                ${pkgs.gnugrep}/bin/grep -q 'SLOP_CODEX_CONFIG_V1' "$launcher"
                 touch "$out"
               '';
 
