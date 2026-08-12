@@ -164,6 +164,12 @@ let
                 nixInJail
                 shareIdentityFile
                 ;
+              # write-text is a read-only bind mount here, and claude saves
+              # settings.json atomically (tmp + rename), which EBUSYs onto a
+              # mount point — so /effort, permission grants and theme changes
+              # all fail to save. Seed a writable copy instead; Darwin's
+              # write-text is a symlink and needs no such thing.
+              seedSettingsWritable = true;
               # ADR-0019: forward GH_TOKEN + configure the git credential helper
               # only when a token file is configured (byte-identical when off).
               githubTokenForward = githubTokenFile != null;

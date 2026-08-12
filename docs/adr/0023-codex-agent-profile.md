@@ -34,6 +34,17 @@ per-project. Skills are bound read-only at `~/.agents/skills`.
 records project trust and permission grants in that file, so it cannot use the
 Jail's read-only `write-text` injection used for immutable `AGENTS.md`.
 
+The Claude profile has the same split for the same reason: Claude records
+`/effort`, permission grants and theme changes in `settings.json`, and saves it
+atomically (write `.tmp`, `rename` over the target), which returns `EBUSY`
+against a read-only bind mount. `settings.json` is therefore seeded writable and
+`CLAUDE.md` stays `write-text`. The seed differs in mechanism only: Codex's
+`CODEX_HOME` is a persistent host dir, so its launcher seeds it before entering
+the Jail, whereas Claude's config dir is an in-namespace `tmpfs`, so the seed
+runs inside the Jail via jail-nix's `wrap-entry` and is re-applied each launch.
+The `apps-jail-settings-writable` and `codex-profile` checks guard both against
+a regression back to store injection.
+
 The profile consumes the existing `openEgress`, `nixInJail`,
 `githubTokenFile`, and `gitlabTokenFile` controls. Token file contents are read
 only at launch and forwarded through the jail environment; no token value is

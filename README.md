@@ -445,8 +445,12 @@ syscalls so `--log` can surface violations.
 
 The **Jail** is built by [jail-nix](https://sr.ht/~alexdavid/jail.nix)
 combinators that wrap bubblewrap: a fresh mount namespace, the project
-directory bind-mounted, the agent config is created via `write-text`,
-and `/usr/bin/env` as the single host binary in the new mount tree.
+directory bind-mounted, the agent's always-in-context instructions file
+created via `write-text`, and `/usr/bin/env` as the single host binary in
+the new mount tree. `settings.json` is seeded as a normal writable file
+instead — `write-text` is a read-only bind mount on Linux, and the agent
+saves that file atomically (tmp + rename), which `EBUSY`s onto a mount
+point.
 
 Hardening sits in `nixosModules.sandboxed` — see
 [docs/nixos.md](docs/nixos.md) for the module options.

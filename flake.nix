@@ -368,6 +368,32 @@
                 echo "ok" > $out
               '';
 
+            # Twin of the codex-profile config.toml guard: claude saves
+            # /effort, permission grants and theme changes into settings.json,
+            # and it saves atomically (tmp + rename), which EBUSYs onto the
+            # read-only bind mount write-text produces. CLAUDE.md is static and
+            # must stay injected.
+            apps-jail-settings-writable =
+              let
+                bins = (self.lib.slopEnv pkgs).mkBins { };
+              in
+              pkgs.runCommand "apps-jail-settings-writable" { } ''
+                jail=${bins.jailedAgent}/bin/jailed-claude
+                # [^ ]* not .* — the whole bwrap call is one line, and a greedy
+                # match runs past CLAUDE.md's write-text into the unrelated
+                # remote-settings.json rw-state bind.
+                if ${pkgs.gnugrep}/bin/grep -q 'jail-write-text[^ ]*settings\.json' "$jail"; then
+                  echo "claude settings.json is store-injected and cannot record /effort" >&2
+                  exit 1
+                fi
+                if ! ${pkgs.gnugrep}/bin/grep -q 'jail-write-text[^ ]*CLAUDE\.md' "$jail"; then
+                  echo "claude CLAUDE.md lost its read-only write-text injection" >&2
+                  exit 1
+                fi
+                ${pkgs.gnugrep}/bin/grep -q 'jailed-claude-jail-wrapper' "$jail"
+                echo "ok" > $out
+              '';
+
             apps-pi-jail-has-placeholder =
               let
                 slop = self.lib.slopEnv pkgs;

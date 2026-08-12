@@ -145,6 +145,19 @@ in
       # (mkdir-only, no cleanup); Linux keeps the tmpfs default.
       # HITL 2026-06-19.
       cfgDirCombinator ? null,
+      # Seed settings.json as a writable file instead of injecting it with
+      # write-text. Claude saves /effort, permission grants and theme changes
+      # into settings.json, and it saves atomically (write .tmp, rename over
+      # the target). On Darwin write-text materialises a SYMLINK, which
+      # rename() simply replaces, so the save lands and Darwin keeps the
+      # default (false). On Linux write-text is a real read-only bind mount
+      # and rename() onto a mount point is EBUSY, so every such save fails —
+      # `/effort` reports "Failed to set effort level: ... EBUSY". Linux sets
+      # this true and the same content is copied into the tmpfs cfgDir as a
+      # normal 0600 file by a wrap-entry preamble instead. Same reasoning as
+      # the codex config.toml fix (ADR-0023); CLAUDE.md stays write-text
+      # because it is static content the agent never writes.
+      seedSettingsWritable ? false,
       # When false, omit the shared-credentials symlink graft below.
       # Sound only where cfgDir persists on its own (Darwin's ensure-dir):
       # claude writes .credentials.json atomically (write .tmp + rename),
@@ -222,6 +235,23 @@ in
           cfgDirCombinator (c.noescape cfgDir)
         else
           c.tmpfs (c.noescape cfgDir);
+      # How settings.json lands in cfgDir — see seedSettingsWritable above.
+      # The seed writes to $CLAUDE_CONFIG_DIR rather than the baked cfgDir
+      # because the launcher's __SLOP_ENV_ACCOUNT__ / __SLOP_ENV_PROJECT_NAME__
+      # sed rewrites the jail script only, never this wrapper's store path;
+      # every launcher arm exports CLAUDE_CONFIG_DIR and the jail forwards it.
+      settingsFile = pkgs.writeText "slop-claude-settings.json" claudeSettings;
+      settingsInit =
+        if seedSettingsWritable then
+          c.wrap-entry (entry: ''
+            slop_settings="''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+            if [ ! -s "$slop_settings" ]; then
+              ${pkgs.coreutils}/bin/install -m 600 ${settingsFile} "$slop_settings"
+            fi
+            exec ${entry}
+          '')
+        else
+          c.write-text (c.noescape "${cfgDir}/settings.json") claudeSettings;
     in
     with c;
     [
@@ -242,7 +272,7 @@ in
     # bundles only CLAUDE.md + rules under lib/slop-env/defaults/.
     ++ lib.optional (skillsDir != null) (ro-bind "${skillsDir}" (noescape "${cfgDir}/skills"))
     ++ [
-      (write-text (noescape "${cfgDir}/settings.json") claudeSettings)
+      settingsInit
       (write-text (noescape "${cfgDir}/CLAUDE.md") claudeMd)
     ]
 

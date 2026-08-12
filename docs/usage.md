@@ -52,7 +52,7 @@ baseline (see [Per-app overlays](#per-app-overlays) below).
 | Path | Mode | Notes |
 |---|---|---|
 | `$PWD` (current working directory) | read/write | Bind-mounted via `mount-cwd`. The whole project is visible. |
-| `~/.local/state/claude/projects/<projectName>/` | read/write | Per-project state. `tmpfs` on Linux, persistent host dir on macOS. Contains `CLAUDE.md`, `settings.json`, `.claude.json`, `sessions/`, `history.jsonl`, `todos/`, `shell-snapshots/`, etc. |
+| `~/.local/state/claude/projects/<projectName>/` | read/write | Per-project state. `tmpfs` on Linux, persistent host dir on macOS. Contains `CLAUDE.md`, `settings.json`, `.claude.json`, `sessions/`, `history.jsonl`, `todos/`, `shell-snapshots/`, etc. `CLAUDE.md` is injected read-only; `settings.json` is seeded writable (Claude saves `/effort`, permission grants and theme changes there). On Linux the cfg dir is a `tmpfs`, so those saves last the session only — bake the durable value into `defaultClaudeSettings` instead. |
 | `~/.local/state/claude/shared/.credentials.json` | read/write | Shared OAuth token, so login persists across Slop Envs. |
 | `~/.cache` | read/write | Shared cache dir (npm, pip, ripgrep, …). |
 | `~/.npm` | read/write | npm's own cache, separate from `~/.cache`. |
